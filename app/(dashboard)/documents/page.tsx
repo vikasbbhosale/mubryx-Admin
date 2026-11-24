@@ -1,15 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { 
-  FileText, 
-  CheckCircle, 
-  XCircle, 
-  Search, 
-  Filter, 
-  ExternalLink, 
-  Eye, 
-  Clock, 
+import {
+  FileText,
+  CheckCircle,
+  XCircle,
+  Search,
+  Filter,
+  ExternalLink,
+  Eye,
+  Clock,
   AlertTriangle,
   Loader2,
   ShieldCheck,
@@ -187,7 +187,7 @@ export default function DocumentsPage() {
       const res = await fetch(`/api/documents/${activeDoc.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           status: newStatus,
           rejectionReason: newStatus === 'REJECTED' ? (rejectionReason || 'Document unreadable or invalid') : undefined,
           reason: newStatus === 'REJECTED' ? (rejectionReason || 'Document unreadable or invalid') : undefined,
@@ -196,12 +196,12 @@ export default function DocumentsPage() {
 
       if (res.ok) {
         // Optimistically update ONLY this specific document in state
-        setDocuments(prev => prev.map(d => d.id === activeDoc.id ? { 
-          ...d, 
-          status: newStatus, 
-          rejectionReason: newStatus === 'REJECTED' ? rejectionReason : null 
+        setDocuments(prev => prev.map(d => d.id === activeDoc.id ? {
+          ...d,
+          status: newStatus,
+          rejectionReason: newStatus === 'REJECTED' ? rejectionReason : null
         } : d));
-        
+
         queryClient.invalidateQueriesByPrefix('documents:list');
         queryClient.invalidateQueriesByPrefix('technicians:');
         queryClient.invalidateQuery('dashboard:operations-overview');
@@ -426,13 +426,13 @@ export default function DocumentsPage() {
                   const isImage = item.mimeType?.startsWith('image/') || item.objectKey?.match(/\.(jpg|jpeg|png|webp)$/i);
 
                   return (
-                    <tr 
-                      key={item.id} 
+                    <tr
+                      key={item.id}
                       className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
                     >
                       {/* Direct Thumbnail Preview */}
                       <td className="py-2.5 px-4">
-                        <div 
+                        <div
                           onClick={() => {
                             setActiveDoc(item);
                             setRejectionReason(item.rejectionReason || '');
@@ -493,8 +493,8 @@ export default function DocumentsPage() {
                         <div className="text-slate-900 dark:text-slate-200 font-bold">
                           {item.documentNumber || '—'}
                         </div>
-                        <div 
-                          className="text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-xs" 
+                        <div
+                          className="text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-xs"
                           title={item.objectKey}
                         >
                           {item.objectKey}
@@ -667,9 +667,9 @@ export default function DocumentsPage() {
             <div className="space-y-2">
               <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
                 <span>Document Viewport</span>
-                {(signedUrl || activeDoc.previewUrl) && (
+                {activeDoc && (
                   <a
-                    href={signedUrl || activeDoc.previewUrl || `/api/documents/${activeDoc.id}/view`}
+                    href={`/api/documents/${activeDoc.id}/view`}
                     target="_blank"
                     rel="noreferrer"
                     className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 capitalize font-normal text-xs cursor-pointer font-sans"
@@ -679,7 +679,7 @@ export default function DocumentsPage() {
                 )}
               </div>
 
-              {signedUrl || activeDoc.previewUrl ? (
+              {activeDoc ? (
                 <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-3 relative group">
                   {activeDoc.mimeType === 'application/pdf' ? (
                     <div className="w-full space-y-3 text-center py-6">
@@ -689,7 +689,7 @@ export default function DocumentsPage() {
                         <p className="text-slate-400 text-[11px] mt-0.5">Click below to view the PDF in full-screen reader.</p>
                       </div>
                       <a
-                        href={signedUrl || activeDoc.previewUrl || `/api/documents/${activeDoc.id}/view`}
+                        href={`/api/documents/${activeDoc.id}/view`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs shadow-xs"
@@ -701,13 +701,18 @@ export default function DocumentsPage() {
                   ) : (
                     <>
                       <img
-                        src={signedUrl || activeDoc.previewUrl || ''}
+                        src={`/api/documents/${activeDoc.id}/view`}
                         alt="Document Scan"
                         className="max-h-80 w-auto object-contain rounded shadow-xs"
+                        onError={(e) => {
+                          if (signedUrl && e.currentTarget.src !== signedUrl) {
+                            e.currentTarget.src = signedUrl;
+                          }
+                        }}
                       />
                       <div className="mt-2 text-center">
                         <a
-                          href={signedUrl || activeDoc.previewUrl || `/api/documents/${activeDoc.id}/view`}
+                          href={`/api/documents/${activeDoc.id}/view`}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-sans"
@@ -723,7 +728,7 @@ export default function DocumentsPage() {
                 <div className="border border-dashed border-slate-200 dark:border-slate-800 rounded-lg p-8 text-center bg-slate-50/50 dark:bg-slate-950/50">
                   <Loader2 className="w-7 h-7 text-blue-500 animate-spin mx-auto mb-2" />
                   <p className="text-slate-700 dark:text-slate-400 font-medium">Generating Authenticated Wasabi URL...</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-500 mt-0.5 font-mono">{activeDoc.objectKey}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-500 mt-0.5 font-mono">{(activeDoc as any)?.objectKey || ''}</p>
                 </div>
               )}
             </div>

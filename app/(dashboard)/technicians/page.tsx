@@ -37,7 +37,9 @@ import {
   BadgeCheck,
   CheckCircle2,
   CalendarCheck,
-  ArrowRight
+  ArrowRight,
+  Lock,
+  UploadCloud
 } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CaseDrawer } from '@/components/ui/CaseDrawer';
@@ -140,6 +142,9 @@ interface Technician {
   createdAt: string;
   updatedAt?: string;
   submittedAt?: string;
+  allowDocumentReupload?: boolean;
+  reuploadRequestedAt?: string | null;
+  reuploadReason?: string | null;
   dateOfBirth?: string;
   gender?: string;
   profilePhoto?: string;
@@ -313,6 +318,48 @@ export default function TechniciansPage() {
       console.error('Status update failed', e);
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const [reuploadLoading, setReuploadLoading] = useState(false);
+
+  const handleToggleReupload = async (enable: boolean) => {
+    if (!selectedTech || reuploadLoading) return;
+    setReuploadLoading(true);
+    try {
+      const res = await fetch(`/api/technicians/${selectedTech.id}/reupload`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          allowReupload: enable,
+          reason: enable ? 'Admin enabled document re-upload' : 'Admin locked document re-upload',
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedTech((prev) =>
+          prev
+            ? {
+                ...prev,
+                allowDocumentReupload: enable,
+                reuploadRequestedAt: data.reuploadRequestedAt,
+                reuploadReason: data.reuploadReason,
+              }
+            : null,
+        );
+        queryClient.invalidateQuery(`technician:detail:${selectedTech.id}`);
+        queryClient.invalidateQueriesByPrefix('technicians:list');
+        queryClient.invalidateQueriesByPrefix('documents:list');
+        fetchTechnicians(true, true);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.message || 'Failed to update document re-upload permission');
+      }
+    } catch (e: any) {
+      console.error('Re-upload permission toggle failed', e);
+      alert(e.message || 'Failed to update re-upload permission');
+    } finally {
+      setReuploadLoading(false);
     }
   };
 
@@ -609,6 +656,27 @@ export default function TechniciansPage() {
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Approve Application
+                  </button>
+                )}
+                {selectedTech.allowDocumentReupload ? (
+                  <button
+                    onClick={() => handleToggleReupload(false)}
+                    disabled={reuploadLoading}
+                    className="px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/60 hover:bg-amber-100 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                    title="Click to lock document re-uploads"
+                  >
+                    {reuploadLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5 text-amber-600" />}
+                    <span>Lock Re-upload</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => handleToggleReupload(true)}
+                    disabled={reuploadLoading}
+                    className="px-3 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                    title="Click to allow technician to re-upload documents"
+                  >
+                    {reuploadLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5 text-indigo-600" />}
+                    <span>Allow Re-upload</span>
                   </button>
                 )}
                 {selectedTech.onboardingStatus !== 'SUSPENDED' ? (
@@ -986,6 +1054,58 @@ export default function TechniciansPage() {
                   </Link>
                 </div>
 
+                {/* Re-upload Permission Control Card */}
+                <div className={`p-3.5 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
+                  selectedTech.allowDocumentReupload
+                    ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/50'
+                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                }`}>
+                  <div className="flex items-start gap-2.5">
+                    <div className={`p-2 rounded-lg mt-0.5 ${
+                      selectedTech.allowDocumentReupload ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                    }`}>
+                      {selectedTech.allowDocumentReupload ? <UploadCloud className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          Document Re-upload: {selectedTech.allowDocumentReupload ? 'ENABLED (UNLOCKED)' : 'LOCKED (DISABLED)'}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                          selectedTech.allowDocumentReupload
+                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}>
+                          {selectedTech.allowDocumentReupload ? 'Active' : 'Locked'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {selectedTech.allowDocumentReupload
+                          ? 'Technician has permission to re-upload documents (Aadhaar, Driving License, PAN). Turn OFF when review is complete.'
+                          : 'Technician cannot re-upload or modify existing compliance documents. Turn ON to permit them to update their files.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleToggleReupload(!selectedTech.allowDocumentReupload)}
+                    disabled={reuploadLoading}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-50 ${
+                      selectedTech.allowDocumentReupload
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-xs'
+                        : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs'
+                    }`}
+                  >
+                    {reuploadLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : selectedTech.allowDocumentReupload ? (
+                      <Lock className="w-3.5 h-3.5" />
+                    ) : (
+                      <UploadCloud className="w-3.5 h-3.5" />
+                    )}
+                    <span>{selectedTech.allowDocumentReupload ? 'Lock Re-upload' : 'Allow Re-upload'}</span>
+                  </button>
+                </div>
+
                 {!selectedTech.documents || selectedTech.documents.length === 0 ? (
                   <div className="p-8 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl text-center bg-slate-50/50 dark:bg-slate-950/50">
                     <FileText className="w-8 h-8 text-slate-400 mx-auto mb-2 opacity-50" />
@@ -995,7 +1115,7 @@ export default function TechniciansPage() {
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {selectedTech.documents.map((doc) => {
-                      const targetUrl = doc.signedUrl || doc.previewUrl || `/api/documents/${doc.id}/view`;
+                      const targetUrl = `/api/documents/${doc.id}/view`;
                       const isImage = doc.mimeType?.startsWith('image/') || doc.objectKey?.match(/\.(jpg|jpeg|png|webp)$/i);
 
                       return (
@@ -1010,8 +1130,14 @@ export default function TechniciansPage() {
                                 <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                                 {doc.type.replace(/_/g, ' ')}
                               </span>
-                              <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                                VERIFIED
+                              <span className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded ${
+                                doc.status === 'VERIFIED'
+                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                                  : doc.status === 'REJECTED'
+                                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                              }`}>
+                                {doc.status || 'VERIFIED'}
                               </span>
                             </div>
 
@@ -1024,14 +1150,18 @@ export default function TechniciansPage() {
                                 </span>
                                 <span className="text-[10px] text-slate-400">Click to view high-res file</span>
                               </div>
-                              {isImage && (doc.signedUrl || doc.previewUrl) ? (
+                              {isImage ? (
                                 <img
-                                  src={doc.signedUrl || doc.previewUrl || ''}
+                                  src={`/api/documents/${doc.id}/view`}
                                   alt={doc.type}
                                   className="w-full h-full object-cover transition-transform group-hover:scale-105 relative z-10"
                                   loading="lazy"
                                   onError={(e) => {
-                                    (e.currentTarget as HTMLElement).style.display = 'none';
+                                    if (doc.signedUrl && e.currentTarget.src !== doc.signedUrl) {
+                                      e.currentTarget.src = doc.signedUrl;
+                                    } else {
+                                      (e.currentTarget as HTMLElement).style.display = 'none';
+                                    }
                                   }}
                                 />
                               ) : null}

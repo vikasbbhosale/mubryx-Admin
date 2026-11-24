@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { queryClient } from '@/lib/query-client';
+import { useRealtimeRefresh } from '@/lib/realtime';
 
 interface DashboardStats {
   totalTechs: number;
@@ -198,6 +199,11 @@ export default function DashboardPage() {
     },
     []
   );
+
+  // Live updates: refetch the moment the server reports a booking change.
+  useRealtimeRefresh(() => {
+    loadData(true, true);
+  });
 
   useEffect(() => {
     const abortController = new AbortController();

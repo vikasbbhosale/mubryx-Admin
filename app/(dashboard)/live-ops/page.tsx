@@ -24,6 +24,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CaseDrawer } from '@/components/ui/CaseDrawer';
 import { DestructiveModal } from '@/components/ui/DestructiveModal';
 import { queryClient } from '@/lib/query-client';
+import { useRealtimeRefresh } from '@/lib/realtime';
 
 interface BookingItem {
   id: string;
@@ -108,6 +109,11 @@ export default function LiveOperationsPage() {
       setRefreshing(false);
     }
   }, []);
+
+  // Live updates: refetch the moment the server reports a booking change.
+  useRealtimeRefresh(() => {
+    fetchLiveOps(true, true);
+  });
 
   useEffect(() => {
     const controller = new AbortController();

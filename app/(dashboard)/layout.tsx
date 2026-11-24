@@ -1,5 +1,6 @@
 import AdminSidebar from '@/components/layouts/AdminSidebar';
 import AdminHeader from '@/components/layouts/AdminHeader';
+import RealtimeProvider from '@/components/providers/RealtimeProvider';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -9,7 +10,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <AdminHeader />
         <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-5 lg:p-6 custom-scrollbar bg-slate-100/60 dark:bg-slate-950/80 transition-colors duration-150">
           <div className="max-w-[1600px] mx-auto w-full">
-            {children}
+            <RealtimeProvider>{children}</RealtimeProvider>
           </div>
         </main>
       </div>

@@ -169,6 +169,7 @@ interface Booking {
 }
 
 import { queryClient } from '@/lib/query-client';
+import { useRealtimeRefresh } from '@/lib/realtime';
 
 const getBookingsCacheKey = (tab: string, status: string, q: string) =>
   `bookings:list:${tab}:${status}:${q.trim().toLowerCase()}`;
@@ -247,6 +248,11 @@ export default function BookingsPage() {
       setRefreshing(false);
     }
   }, [activeTab, statusFilter, search]);
+
+  // Live updates: refetch the moment the server reports a booking change.
+  useRealtimeRefresh(() => {
+    fetchBookings(true, true);
+  });
 
   useEffect(() => {
     const controller = new AbortController();

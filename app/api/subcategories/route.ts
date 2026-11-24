@@ -25,3 +25,21 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const res = await forwardToBackend('/admin/catalog/subcategories', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    return NextResponse.json(data, { status: res.status });
+  } catch (error: any) {
+    return NextResponse.json(
+      { message: error?.message || 'Failed to create subcategory' },
+      { status: 500 }
+    );
+  }
+}

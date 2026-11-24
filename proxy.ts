@@ -15,6 +15,11 @@ const JWT_SECRET = new TextEncoder().encode(jwtAccessSecret);
 async function verifyAdminToken(token: string): Promise<boolean> {
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
+    // Tokens issued before session binding have no sessionId; the backend
+    // rejects them, so send the admin back to login instead of a broken UI.
+    if (!(payload as any)?.sessionId) {
+      return false;
+    }
     const role = (payload as any)?.role;
     const roles: string[] =
       Array.isArray((payload as any)?.roles) && (payload as any)?.roles.length > 0
@@ -37,7 +42,6 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api/auth/login') ||
     pathname.startsWith('/api/auth/request-otp') ||
-    pathname.startsWith('/api/d2c/documents') ||
     pathname.startsWith('/api/d2c/proxy/documents') ||
     pathname.includes('/download') ||
     pathname.includes('.')

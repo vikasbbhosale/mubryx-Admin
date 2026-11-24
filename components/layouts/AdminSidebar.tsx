@@ -25,6 +25,7 @@ import {
   AlertTriangle,
   PlusCircle,
   History,
+  MapPin,
 } from 'lucide-react';
 
 interface NavItem {
@@ -108,6 +109,7 @@ export default function AdminSidebar() {
       items: [
         { name: 'Ledger & Wallets', href: '/finance', icon: Wallet },
         { name: 'Services Catalog', href: '/services', icon: Layers },
+        { name: 'Service Coverage', href: '/coverage', icon: MapPin },
       ],
     },
     {
