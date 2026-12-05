@@ -26,6 +26,7 @@ import {
   PlusCircle,
   History,
   MapPin,
+  Building2,
 } from 'lucide-react';
 
 interface NavItem {
@@ -93,6 +94,12 @@ export default function AdminSidebar() {
         { name: 'Dashboard', href: '/', icon: LayoutDashboard },
         { name: 'Live Operations', href: '/live-ops', icon: Activity, badge: 'LIVE', badgeColor: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' },
         { name: 'Orders & Dispatches', href: '/bookings', icon: CalendarCheck },
+      ],
+    },
+    {
+      title: 'Mubryx Business',
+      items: [
+        { name: 'Businesses', href: '/businesses', icon: Building2, badge: 'B2B', badgeColor: 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30' },
       ],
     },
     {

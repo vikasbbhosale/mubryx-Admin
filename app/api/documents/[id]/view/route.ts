@@ -17,7 +17,7 @@ export async function GET(
         status: 200,
         headers: {
           'Content-Type': contentType,
-          'Cache-Control': 'private, max-age=300',
+          'Cache-Control': 'private, no-store',
           'Content-Disposition': 'inline',
         },
       });
@@ -29,34 +29,34 @@ export async function GET(
 
     if (signedRes.ok && data?.url) {
       const url = String(data.url);
-      if (url.startsWith('/uploads/') || url.startsWith('/public/')) {
+      if (url.startsWith('/uploads/') || url.startsWith('/public/') || url.startsWith('/api/')) {
         const serverOrigin = SERVER_API_URL.replace(/\/api\/v1\/?$/, '').replace(/\/api\/?$/, '');
-        return NextResponse.redirect(`${serverOrigin}${url}`, { status: 307 });
+        return NextResponse.redirect(`${serverOrigin}${url}`, {
+          status: 307,
+          headers: { 'Cache-Control': 'private, no-store' },
+        });
       }
-      return NextResponse.redirect(url, { status: 307 });
+      return NextResponse.redirect(url, {
+        status: 307,
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
     }
 
-    // 3. Graceful SVG Placeholder Fallback: Never leave admin dashboard with broken view
-    const fallbackSvg = `
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400" fill="none">
-  <rect width="600" height="400" rx="12" fill="#0F172A"/>
-  <rect x="2" y="2" width="596" height="396" rx="10" stroke="#334155" stroke-width="2"/>
-  <text x="30" y="50" font-family="sans-serif" font-size="14" font-weight="bold" fill="#38BDF8">MSMQ TECHNOLOGIES PVT. LTD. • DOCUMENT VAULT</text>
-  <circle cx="80" cy="160" r="30" fill="#0284C7" fill-opacity="0.2"/>
-  <text x="80" y="168" font-family="sans-serif" font-size="20" font-weight="bold" fill="#38BDF8" text-anchor="middle">📄</text>
-  <text x="130" y="155" font-family="sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF">Document Record on File</text>
-  <text x="130" y="180" font-family="sans-serif" font-size="12" fill="#94A3B8">ID: ${id}</text>
-  <rect x="30" y="220" width="120" height="30" rx="6" fill="#10B981" fill-opacity="0.2" stroke="#10B981" stroke-width="1"/>
-  <text x="90" y="240" font-family="sans-serif" font-size="11" font-weight="bold" fill="#10B981" text-anchor="middle">RECORD ACTIVE</text>
-</svg>`.trim();
+    const upstreamStatus =
+      signedRes.status >= 400
+        ? signedRes.status
+        : res.status >= 400
+          ? res.status
+          : 404;
 
-    return new NextResponse(fallbackSvg, {
-      status: 200,
-      headers: {
-        'Content-Type': 'image/svg+xml',
-        'Cache-Control': 'public, max-age=300',
+    return NextResponse.json(
+      {
+        error:
+          data?.message ||
+          `Document "${id}" is unavailable in object storage (${upstreamStatus})`,
       },
-    });
+      { status: upstreamStatus },
+    );
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Internal Server Error' },

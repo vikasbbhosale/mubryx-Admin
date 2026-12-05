@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { 
   Wallet, 
   TrendingUp, 
@@ -22,10 +22,12 @@ import {
   XCircle,
   CheckCircle2,
   ArrowRight,
-  Info
+  Info,
+  Download
 } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CaseDrawer } from '@/components/ui/CaseDrawer';
+import { useRealtimeRefresh } from '@/lib/realtime';
 
 interface WalletTransaction {
   id: string;
@@ -71,8 +73,9 @@ export default function FinancePage() {
   });
   const [refundProcessing, setRefundProcessing] = useState(false);
   const [refundNoticeMessage, setRefundNoticeMessage] = useState<string | null>(null);
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
 
-  const fetchFinanceData = async (silent = false) => {
+  const fetchFinanceData = useCallback(async (silent = false) => {
     try {
       if (!silent) setLoading(true);
       setRefreshing(true);
@@ -92,11 +95,15 @@ export default function FinancePage() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
+
+  useRealtimeRefresh(() => {
+    fetchFinanceData(true);
+  });
 
   useEffect(() => {
     fetchFinanceData();
-  }, []);
+  }, [fetchFinanceData]);
 
   const rawTransactions = walletData?.admin_wallet_transactions || [];
 
@@ -455,9 +462,46 @@ export default function FinancePage() {
                   <span className="text-slate-900 dark:text-slate-200 select-all">{activeTx.id}</span>
                 </div>
                 {activeTx.referenceId && (
-                  <div>
-                    <span className="text-slate-500 block">Linked Order / Reference ID:</span>
-                    <span className="text-blue-600 dark:text-blue-400 select-all">{activeTx.referenceId}</span>
+                  <div className="space-y-2">
+                    <div>
+                      <span className="text-slate-500 block">Linked Order / Reference ID:</span>
+                      <span className="text-blue-600 dark:text-blue-400 select-all">{activeTx.referenceId}</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={downloadingInvoice}
+                      onClick={async () => {
+                        if (!activeTx.referenceId) return;
+                        setDownloadingInvoice(true);
+                        try {
+                          const res = await fetch(`/api/bookings/${encodeURIComponent(activeTx.referenceId)}/invoice`);
+                          if (!res.ok) {
+                            const body = await res.json().catch(() => ({}));
+                            throw new Error(body?.message || 'Invoice not available for this ledger entry');
+                          }
+                          const blob = await res.blob();
+                          const disposition = res.headers.get('content-disposition') || '';
+                          const match = disposition.match(/filename="?([^"]+)"?/i);
+                          const filename = match?.[1] || `invoice-${activeTx.referenceId}.pdf`;
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = filename;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          URL.revokeObjectURL(url);
+                        } catch (e: any) {
+                          setError(e?.message || 'Unable to download invoice');
+                        } finally {
+                          setDownloadingInvoice(false);
+                        }
+                      }}
+                      className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-sans font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {downloadingInvoice ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      <span>Download Booking Tax Invoice PDF</span>
+                    </button>
                   </div>
                 )}
                 <div>

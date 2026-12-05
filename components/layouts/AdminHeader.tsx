@@ -20,6 +20,7 @@ import {
 import { CommandPalette } from '@/components/ui/CommandPalette';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { queryClient } from '@/lib/query-client';
+import { useRealtimeState } from '@/lib/realtime';
 
 interface AdminProfile {
   id?: string;
@@ -39,6 +40,7 @@ export default function AdminHeader() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [themeDropdownOpen, setThemeDropdownOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const realtimeState = useRealtimeState();
   
   const dropdownRef = useRef<HTMLDivElement>(null);
   const themeRef = useRef<HTMLDivElement>(null);
@@ -140,9 +142,34 @@ export default function AdminHeader() {
         {/* Right Controls */}
         <div className="flex items-center space-x-2.5">
           {/* Live Sync Badge */}
-          <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-400 text-[11px] font-mono rounded-md border border-slate-200 dark:border-slate-800">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">LIVE</span>
+          <div
+            title={`Realtime connection: ${realtimeState}`}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-400 text-[11px] font-mono rounded-md border border-slate-200 dark:border-slate-800"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                realtimeState === 'connected'
+                  ? 'bg-emerald-500 animate-pulse'
+                  : realtimeState === 'connecting' || realtimeState === 'reconnecting'
+                  ? 'bg-amber-500 animate-pulse'
+                  : 'bg-rose-500'
+              }`}
+            />
+            <span
+              className={`font-semibold ${
+                realtimeState === 'connected'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : realtimeState === 'connecting' || realtimeState === 'reconnecting'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {realtimeState === 'connected'
+                ? 'LIVE'
+                : realtimeState === 'connecting' || realtimeState === 'reconnecting'
+                ? 'SYNCING'
+                : 'OFFLINE'}
+            </span>
           </div>
 
           {/* Theme Selector Toggle */}

@@ -1,0 +1,138 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { forwardToBackend } from '@/lib/api';
+
+/**
+ * Server-side gateway from the admin console to the backend's platform-admin
+ * B2B API (`/admin/b2b/*`). The browser never sees the admin token: the
+ * HttpOnly `mubryx_admin_token` cookie is forwarded as a bearer by
+ * forwardToBackend, and `proxy.ts` has already rejected non-admin sessions.
+ *
+ * Only the routes below are reachable (method + exact shape). Responses are
+ * normalized to `{ data, meta? }` on success and `{ message, field?, details? }`
+ * on failure, with the backend's status code preserved. Bodies are never
+ * logged (they can carry organization passwords).
+ */
+
+const ID = '[A-Za-z0-9_-]{1,64}';
+
+const ROUTES: Array<{ method: string; pattern: RegExp; query?: string[] }> = [
+  { method: 'GET', pattern: /^organizations$/, query: ['page', 'limit', 'search'] },
+  { method: 'POST', pattern: /^organizations$/ },
+  { method: 'POST', pattern: /^credentials\/suggest$/ },
+  { method: 'GET', pattern: new RegExp(`^organizations/${ID}$`) },
+  { method: 'DELETE', pattern: new RegExp(`^organizations/${ID}$`) },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^organizations/${ID}/members$`),
+    query: ['cursor', 'limit', 'search'],
+  },
+  { method: 'POST', pattern: new RegExp(`^organizations/${ID}/branches/${ID}/review$`) },
+  { method: 'GET', pattern: /^branch-requests$/, query: ['status', 'page', 'limit'] },
+  { method: 'POST', pattern: new RegExp(`^organizations/${ID}/branches$`) },
+  { method: 'PATCH', pattern: new RegExp(`^organizations/${ID}/branches/${ID}$`) },
+  { method: 'PATCH', pattern: new RegExp(`^organizations/${ID}/login-id$`) },
+  { method: 'POST', pattern: new RegExp(`^organizations/${ID}/password$`) },
+  { method: 'POST', pattern: new RegExp(`^organizations/${ID}/(suspend|reactivate)$`) },
+  { method: 'POST', pattern: new RegExp(`^organizations/${ID}/activation-token$`) },
+  { method: 'POST', pattern: new RegExp(`^organizations/${ID}/owner-recovery$`) },
+  {
+    method: 'GET',
+    pattern: /^technicians\/search$/,
+    query: ['q', 'cursor', 'limit', 'organizationId', 'mode'],
+  },
+  { method: 'POST', pattern: new RegExp(`^organizations/${ID}/technicians$`) },
+  {
+    method: 'DELETE',
+    pattern: new RegExp(`^organizations/${ID}/technicians/${ID}$`),
+    query: ['reason', 'release'],
+  },
+  { method: 'PUT', pattern: new RegExp(`^technicians/${ID}/workforce-mode$`) },
+  { method: 'GET', pattern: /^recovery-requests$/, query: ['status', 'page', 'limit'] },
+  { method: 'POST', pattern: new RegExp(`^recovery-requests/${ID}/resolve$`) },
+];
+
+type Ctx = { params: Promise<{ path: string[] }> };
+
+async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
+  const { path } = await ctx.params;
+  const subPath = (path || []).join('/');
+  const route = ROUTES.find((r) => r.method === req.method && r.pattern.test(subPath));
+  if (!route) {
+    return NextResponse.json({ message: 'Not found.' }, { status: 404 });
+  }
+
+  const incoming = new URL(req.url).searchParams;
+  const query = new URLSearchParams();
+  for (const key of route.query ?? []) {
+    const v = incoming.get(key);
+    if (v !== null && v !== '') query.set(key, v.slice(0, 200));
+  }
+  const qs = query.toString();
+
+  const headers = new Headers();
+  const idem = req.headers.get('x-idempotency-key');
+  if (idem) headers.set('X-Idempotency-Key', idem.slice(0, 120));
+
+  let body: string | undefined;
+  if (req.method !== 'GET') {
+    const raw = await req.text();
+    if (raw) {
+      try {
+        JSON.parse(raw);
+      } catch {
+        return NextResponse.json({ message: 'Invalid JSON body.' }, { status: 400 });
+      }
+      body = raw;
+      headers.set('Content-Type', 'application/json');
+    }
+  }
+
+  let res: Response;
+  try {
+    res = await forwardToBackend(`/admin/b2b/${subPath}${qs ? `?${qs}` : ''}`, {
+      method: req.method,
+      headers,
+      body,
+    });
+  } catch {
+    return NextResponse.json(
+      { message: 'Cannot reach the Mubryx API. Please try again.' },
+      { status: 502 },
+    );
+  }
+
+  const json = await res.json().catch(() => null);
+  const noStore = { 'Cache-Control': 'no-store' };
+
+  if (!res.ok) {
+    const message = Array.isArray(json?.message)
+      ? json.message.join(' ')
+      : json?.message || json?.error?.message || `Request failed (${res.status}).`;
+    return NextResponse.json(
+      {
+        message,
+        ...(json?.field ? { field: json.field } : {}),
+        ...(Array.isArray(json?.details) ? { details: json.details } : {}),
+      },
+      { status: res.status, headers: noStore },
+    );
+  }
+
+  const data = json && typeof json === 'object' && 'data' in json ? json.data : json;
+  const meta =
+    json && typeof json === 'object' && json.meta && Object.keys(json.meta).length
+      ? json.meta
+      : undefined;
+  // Pinned record alongside a page (e.g. the owner above the member list).
+  const owner = json && typeof json === 'object' && 'owner' in json ? json.owner : undefined;
+  return NextResponse.json({ data, ...(meta ? { meta } : {}), ...(owner !== undefined ? { owner } : {}) }, {
+    status: res.status,
+    headers: noStore,
+  });
+}
+
+export const GET = handle;
+export const POST = handle;
+export const PUT = handle;
+export const PATCH = handle;
+export const DELETE = handle;

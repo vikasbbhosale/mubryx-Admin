@@ -712,7 +712,7 @@ export default function TechniciansPage() {
         {techDetailLoading ? (
           <div className="py-24 text-center text-slate-400 dark:text-slate-500">
             <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3 text-emerald-600 dark:text-emerald-500" />
-            <span className="text-sm font-medium">Loading partner portfolio & Wasabi credentials...</span>
+            <span className="text-sm font-medium">Loading partner portfolio & S3 credentials...</span>
           </div>
         ) : selectedTech && (
           <div className="space-y-5 pb-6">
@@ -1033,13 +1033,13 @@ export default function TechniciansPage() {
               </div>
             )}
 
-            {/* Tab 2: KYC Documents (Wasabi S3 Integration) */}
+            {/* Tab 2: KYC Documents (S3 Cloud Storage Integration) */}
             {drawerTab === 'documents' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                      Identity & Regulatory Documents in Wasabi S3
+                      Identity & Regulatory Documents in S3 Storage
                     </h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       Government identification files authenticated with secure HMAC signatures.

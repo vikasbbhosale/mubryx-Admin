@@ -23,9 +23,13 @@ export async function GET(
     }
     const t = raw;
 
-    const resolveMediaUrl = (url?: string | null) => {
+    const resolveMediaUrl = (
+      techId: string,
+      docType: 'profile' | 'aadhaar' | 'license',
+      url?: string | null,
+    ) => {
       if (!url) return null;
-      return `/api/d2c/documents?url=${encodeURIComponent(url)}`;
+      return `/api/d2c/technicians/${encodeURIComponent(techId)}/documents/${docType}/view`;
     };
 
     const mapped = {
@@ -49,9 +53,9 @@ export async function GET(
       submittedAt: t.submittedAt ?? null,
       approvedAt: t.approvedAt ?? null,
       approvedByAdminId: t.approvedByAdminId ?? null,
-      profilePhotoUrl: resolveMediaUrl(t.profilePhotoUrl),
-      aadhaarPhotoUrl: resolveMediaUrl(t.aadhaarPhotoUrl),
-      drivingLicenseUrl: resolveMediaUrl(t.drivingLicenseUrl),
+      profilePhotoUrl: resolveMediaUrl(t.id, 'profile', t.profilePhotoUrl),
+      aadhaarPhotoUrl: resolveMediaUrl(t.id, 'aadhaar', t.aadhaarPhotoUrl),
+      drivingLicenseUrl: resolveMediaUrl(t.id, 'license', t.drivingLicenseUrl),
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
       assignedJobs: t.assignedJobs || [],

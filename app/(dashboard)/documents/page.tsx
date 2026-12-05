@@ -255,7 +255,7 @@ export default function DocumentsPage() {
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Centralized evidentiary repository for technician government IDs, PAN cards, and licenses in Wasabi S3.
+            Centralized evidentiary repository for technician government IDs, PAN cards, and licenses in S3 Storage.
           </p>
         </div>
 
@@ -272,7 +272,7 @@ export default function DocumentsPage() {
             onClick={() => fetchDocuments(false, true)}
             disabled={refreshing}
             className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors shadow-xs cursor-pointer"
-            title="Sync repository with Wasabi"
+            title="Sync repository with S3"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-blue-500' : ''}`} />
           </button>
@@ -283,7 +283,7 @@ export default function DocumentsPage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
           <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-            Total In Wasabi
+            Total In S3
           </span>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="text-2xl font-black text-slate-900 dark:text-white font-mono">

@@ -1,0 +1,794 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { queryClient } from '@/lib/query-client';
+
+/**
+ * Mubryx Business (B2B) data layer for the admin console.
+ *
+ * All calls go through the same-origin gateway `/api/b2b/*` (server-side,
+ * cookie → bearer); this module owns the request/response contract, the cache
+ * keys, the read hook (stale-while-revalidate on the shared `queryClient`)
+ * and post-mutation invalidation. Screens never call fetch directly.
+ */
+
+// ── Types (mirror the backend's masked admin DTOs) ─────────────────────────
+
+export type OrganizationStatus = 'ACTIVE' | 'PENDING_ACTIVATION' | 'SUSPENDED';
+export type BusinessType =
+  | 'HOSTEL'
+  | 'PG'
+  | 'HOSPITAL'
+  | 'OFFICE_BUILDING'
+  | 'COLLEGE'
+  | 'COMMERCIAL_SPACE'
+  | 'OTHER';
+
+export const BUSINESS_TYPES: Array<{ value: BusinessType; label: string }> = [
+  { value: 'HOSTEL', label: 'Hostel' },
+  { value: 'PG', label: 'PG accommodation' },
+  { value: 'HOSPITAL', label: 'Hospital' },
+  { value: 'OFFICE_BUILDING', label: 'Office building' },
+  { value: 'COLLEGE', label: 'College / campus' },
+  { value: 'COMMERCIAL_SPACE', label: 'Commercial space' },
+  { value: 'OTHER', label: 'Other' },
+];
+
+export interface OrgBranch {
+  id: string;
+  name: string;
+  code: string;
+  addressLine: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  buildings: string[];
+  isActive: boolean;
+  isPinCovered: boolean;
+  /** Owner-requested branches wait for Mubryx review before they can be used. */
+  status: BranchStatus;
+  reviewNote: string | null;
+  reviewedAt?: string | null;
+  createdAt?: string;
+}
+
+export type BranchStatus = 'IN_REVIEW' | 'APPROVED' | 'REJECTED';
+
+export interface BranchRequest extends OrgBranch {
+  createdAt: string;
+  organization: {
+    id: string;
+    displayName: string;
+    internalCode: string;
+    status: OrganizationStatus;
+  } | null;
+}
+
+export type WorkforceMode = 'TASK_BASED' | 'JOB_BASED';
+
+export interface DedicatedTechnician {
+  id: string;
+  version: number;
+  technicianId: string;
+  coveredPinCodes: string[];
+  effectiveFrom: string;
+  technician?: {
+    id: string;
+    fullName: string;
+    workforceMode: WorkforceMode;
+    onboardingStatus: string;
+    currentCity: string | null;
+    pinCode: string | null;
+    profilePhoto: string | null;
+    phone: string | null;
+  };
+}
+
+/** One row of the technician search (ranked; see backend searchCandidates). */
+export interface TechnicianCandidate {
+  id: string;
+  fullName: string;
+  phone: string | null;
+  currentCity: string | null;
+  pinCode: string | null;
+  profilePhoto: string | null;
+  rating: number | null;
+  experienceYears: number | null;
+  workforceMode: WorkforceMode;
+  /** Businesses this technician is currently dedicated to. */
+  activeBusinesses: number;
+  /** Already dedicated to the organization passed as `organizationId`. */
+  assignedHere: boolean;
+}
+
+export interface CursorMeta {
+  nextCursor: string | null;
+  limit: number;
+  total?: number;
+}
+
+export interface CursorPage<T> {
+  items: T[];
+  meta: CursorMeta;
+}
+
+export interface MembersPage extends CursorPage<OrgMember> {
+  /** Pinned above the list on the first page only (never repeated in items). */
+  owner: OrgMember | null;
+}
+
+export interface AssignTechniciansResult {
+  assigned: string[];
+  updated: string[];
+  unchanged: string[];
+  switchedToJobBased: string[];
+  pinCodes: string[];
+}
+
+export interface OrganizationSummary {
+  id: string;
+  internalCode: string;
+  legalName: string;
+  displayName: string;
+  businessType: BusinessType;
+  loginId: string;
+  /** Optional email sign-in alias; not collected at onboarding. */
+  loginEmail: string | null;
+  status: OrganizationStatus;
+  credentialVersion: number;
+  coordinatorName: string;
+  coordinatorPhoneMasked: string;
+  owner: { id: string; fullName: string; phoneMasked: string; status: string } | null;
+  branches: OrgBranch[];
+  memberCount: number;
+  openRecoveryRequests: number;
+  /** Owner branch requests waiting for review. */
+  pendingBranchRequests: number;
+  dedicatedTechnicians: DedicatedTechnician[];
+  createdAt: string;
+  activatedAt: string | null;
+  suspendedAt: string | null;
+}
+
+export interface OrgMember {
+  id: string;
+  organizationId: string;
+  fullName: string;
+  email: string;
+  identifier?: string;
+  designation?: string;
+  phoneMasked: string;
+  roles: string[];
+  branchIds: string[];
+  inviteStatus: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
+  isOwner: boolean;
+}
+
+export interface RecoveryRequest {
+  id: string;
+  identifierSubmitted: string;
+  reason: string;
+  contactPhoneMasked: string | null;
+  status: 'OPEN' | 'RESOLVED' | 'DISMISSED';
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  organization: {
+    id: string;
+    displayName: string;
+    internalCode: string;
+    status: OrganizationStatus;
+  } | null;
+}
+
+export interface PageMeta {
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface Paged<T> {
+  items: T[];
+  meta: PageMeta;
+}
+
+export interface BranchInput {
+  name: string;
+  code?: string;
+  addressLine: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  buildings?: string[];
+}
+
+/**
+ * Onboarding payload. loginId and password come from suggestCredentials():
+ * the internal code is the login ID upper-cased, the legal name defaults to
+ * the display name and the owner is the first coordinator.
+ */
+export interface OnboardInput {
+  displayName: string;
+  businessType: BusinessType;
+  loginId: string;
+  password: string;
+  requireActivation?: boolean;
+  branch: BranchInput;
+  owner: { fullName: string; email: string; phone: string };
+}
+
+export interface SuggestedCredentials {
+  /** Free at the time of the call; e.g. "sunr-7k3m9q" (internal code SUNR-7K3M9Q). */
+  loginId: string;
+  /** 16 random characters (~96 bits). */
+  password: string;
+}
+
+export interface OnboardResult {
+  replayed: boolean;
+  organization: OrganizationSummary;
+  /** Present once, only when activation was required. Never stored. */
+  activationToken?: string;
+}
+
+// ── Transport ───────────────────────────────────────────────────────────────
+
+export class AdminApiError extends Error {
+  readonly status: number;
+  readonly field?: string;
+  constructor(message: string, status: number, field?: string) {
+    super(message);
+    this.name = 'AdminApiError';
+    this.status = status;
+    this.field = field;
+  }
+}
+
+async function request<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  opts: { body?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
+): Promise<{ data: T; meta?: PageMeta; raw: Record<string, unknown> | null }> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/b2b/${path}`, {
+      method,
+      signal: opts.signal,
+      cache: 'no-store',
+      headers: {
+        ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...opts.headers,
+      },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') throw err;
+    throw new AdminApiError('Cannot reach the admin server. Check your connection.', 0);
+  }
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      // Admin session ended: same behaviour as the rest of the console.
+      const login = new URL('/login', window.location.origin);
+      login.searchParams.set('from', window.location.pathname);
+      window.location.replace(login.href);
+    }
+    throw new AdminApiError(
+      json?.message || `Request failed (${res.status}).`,
+      res.status,
+      json?.field ?? json?.details?.[0]?.field,
+    );
+  }
+  return { data: json?.data as T, meta: json?.meta, raw: json };
+}
+
+const enc = encodeURIComponent;
+
+export function newIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return `onb_${crypto.randomUUID()}`;
+  return `onb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export const b2bAdminApi = {
+  async listOrganizations(
+    params: { page?: number; limit?: number; search?: string },
+    signal?: AbortSignal,
+  ): Promise<Paged<OrganizationSummary>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.search?.trim()) q.set('search', params.search.trim());
+    const r = await request<OrganizationSummary[]>('GET', `organizations?${q}`, { signal });
+    return {
+      items: r.data ?? [],
+      meta: r.meta ?? { page: 1, limit: 20, total: r.data?.length ?? 0 },
+    };
+  },
+  async getOrganization(id: string, signal?: AbortSignal) {
+    return (await request<OrganizationSummary>('GET', `organizations/${enc(id)}`, { signal })).data;
+  },
+  /** Owner pinned on the first page; everyone else in name order, cursor-paged. */
+  async listMembers(
+    id: string,
+    params: { cursor?: string | null; limit?: number; search?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<MembersPage> {
+    const q = new URLSearchParams();
+    if (params.cursor) q.set('cursor', params.cursor);
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.search?.trim()) q.set('search', params.search.trim());
+    const r = await request<OrgMember[]>('GET', `organizations/${enc(id)}/members?${q}`, {
+      signal,
+    });
+    const meta = (r.meta ?? {}) as unknown as Partial<CursorMeta>;
+    return {
+      owner: (r.raw?.owner as OrgMember | null | undefined) ?? null,
+      items: r.data ?? [],
+      meta: {
+        nextCursor: meta.nextCursor ?? null,
+        limit: meta.limit ?? 20,
+        total: meta.total,
+      },
+    };
+  },
+  async deleteOrganization(id: string, input: { confirmLoginId: string; reason: string }) {
+    return (
+      await request<{ deleted: true }>('DELETE', `organizations/${enc(id)}`, { body: input })
+    ).data;
+  },
+  async reviewBranch(
+    id: string,
+    branchId: string,
+    input: { decision: 'APPROVE' | 'REJECT'; note?: string },
+  ) {
+    return (
+      await request<OrgBranch>(
+        'POST',
+        `organizations/${enc(id)}/branches/${enc(branchId)}/review`,
+        { body: input },
+      )
+    ).data;
+  },
+  async listBranchRequests(
+    params: { status?: BranchStatus; page?: number; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<Paged<BranchRequest>> {
+    const q = new URLSearchParams();
+    if (params.status) q.set('status', params.status);
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    const r = await request<BranchRequest[]>('GET', `branch-requests?${q}`, { signal });
+    return {
+      items: r.data ?? [],
+      meta: r.meta ?? { page: 1, limit: 20, total: r.data?.length ?? 0 },
+    };
+  },
+  async suggestCredentials(displayName: string) {
+    return (
+      await request<SuggestedCredentials>('POST', 'credentials/suggest', {
+        body: { displayName },
+      })
+    ).data;
+  },
+  async onboard(input: OnboardInput, idempotencyKey: string) {
+    return (
+      await request<OnboardResult>('POST', 'organizations', {
+        body: { ...input, idempotencyKey },
+        headers: { 'X-Idempotency-Key': idempotencyKey },
+      })
+    ).data;
+  },
+  async createBranch(id: string, input: BranchInput) {
+    return (await request<OrgBranch>('POST', `organizations/${enc(id)}/branches`, { body: input }))
+      .data;
+  },
+  async updateBranch(
+    id: string,
+    branchId: string,
+    input: Partial<BranchInput> & { isActive?: boolean; reason?: string },
+  ) {
+    return (
+      await request<OrgBranch>('PATCH', `organizations/${enc(id)}/branches/${enc(branchId)}`, {
+        body: input,
+      })
+    ).data;
+  },
+  async updateLoginId(id: string, input: { loginId: string; reason?: string }) {
+    return (
+      await request<OrganizationSummary>('PATCH', `organizations/${enc(id)}/login-id`, {
+        body: input,
+      })
+    ).data;
+  },
+  async resetPassword(
+    id: string,
+    input: { password: string; revokeSessions: boolean; reason?: string },
+  ) {
+    return (
+      await request<{ passwordReset: true; sessionsRevoked: number }>(
+        'POST',
+        `organizations/${enc(id)}/password`,
+        { body: input },
+      )
+    ).data;
+  },
+  async setStatus(id: string, action: 'suspend' | 'reactivate', reason?: string) {
+    return (
+      await request<OrganizationSummary>('POST', `organizations/${enc(id)}/${action}`, {
+        body: { reason },
+      })
+    ).data;
+  },
+  async issueActivationToken(id: string) {
+    return (
+      await request<{ activationToken: string; expiresInSeconds: number }>(
+        'POST',
+        `organizations/${enc(id)}/activation-token`,
+      )
+    ).data;
+  },
+  async recoverOwner(
+    id: string,
+    input: {
+      newOwnerMemberId?: string;
+      ownerPhone?: string;
+      reason: string;
+      verificationReference: string;
+    },
+  ) {
+    return (
+      await request<{ ownerMemberId: string; sessionsRevoked: number }>(
+        'POST',
+        `organizations/${enc(id)}/owner-recovery`,
+        { body: input },
+      )
+    ).data;
+  },
+  /**
+   * Ranked technician search. Empty `q` browses every approved technician A→Z;
+   * with a query, name / phone / city / PIN matches are ranked (typo tolerant).
+   */
+  async searchTechnicians(
+    params: {
+      q?: string;
+      cursor?: string | null;
+      limit?: number;
+      organizationId?: string;
+      mode?: WorkforceMode;
+    },
+    signal?: AbortSignal,
+  ): Promise<CursorPage<TechnicianCandidate>> {
+    const q = new URLSearchParams();
+    if (params.q?.trim()) q.set('q', params.q.trim());
+    if (params.cursor) q.set('cursor', params.cursor);
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.organizationId) q.set('organizationId', params.organizationId);
+    if (params.mode) q.set('mode', params.mode);
+    const r = await request<TechnicianCandidate[]>('GET', `technicians/search?${q}`, { signal });
+    const meta = (r.meta ?? {}) as unknown as Partial<CursorMeta>;
+    return {
+      items: r.data ?? [],
+      meta: { nextCursor: meta.nextCursor ?? null, limit: meta.limit ?? 20 },
+    };
+  },
+  async assignTechnicians(
+    id: string,
+    input: {
+      technicianIds: string[];
+      pinCodes?: string[];
+      switchToJobBased?: boolean;
+      reason?: string;
+    },
+  ) {
+    return (
+      await request<AssignTechniciansResult>('POST', `organizations/${enc(id)}/technicians`, {
+        body: input,
+      })
+    ).data;
+  },
+  async unassignTechnician(
+    id: string,
+    technicianId: string,
+    opts: { reason?: string; releaseToTaskBased?: boolean } = {},
+  ) {
+    const q = new URLSearchParams();
+    if (opts.reason?.trim()) q.set('reason', opts.reason.trim());
+    if (opts.releaseToTaskBased) q.set('release', 'true');
+    return (
+      await request<{ removed: true; releasedToTaskBased: boolean }>(
+        'DELETE',
+        `organizations/${enc(id)}/technicians/${enc(technicianId)}?${q}`,
+      )
+    ).data;
+  },
+  async setWorkforceMode(technicianId: string, mode: 'TASK_BASED' | 'JOB_BASED', reason: string) {
+    return (
+      await request<unknown>('PUT', `technicians/${enc(technicianId)}/workforce-mode`, {
+        body: { mode, reason },
+      })
+    ).data;
+  },
+  async listRecoveryRequests(
+    params: { status?: string; page?: number; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<Paged<RecoveryRequest>> {
+    const q = new URLSearchParams();
+    if (params.status && params.status !== 'ALL') q.set('status', params.status);
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    const r = await request<RecoveryRequest[]>('GET', `recovery-requests?${q}`, { signal });
+    return {
+      items: r.data ?? [],
+      meta: r.meta ?? { page: 1, limit: 20, total: r.data?.length ?? 0 },
+    };
+  },
+  async resolveRecoveryRequest(
+    requestId: string,
+    input: { status: 'RESOLVED' | 'DISMISSED'; note: string },
+  ) {
+    return (
+      await request<{ id: string; status: string }>(
+        'POST',
+        `recovery-requests/${enc(requestId)}/resolve`,
+        { body: input },
+      )
+    ).data;
+  },
+};
+
+// ── Cache keys & invalidation ─────────────────────────────────────────────
+
+export const b2bKeys = {
+  all: 'b2b:',
+  organizations: (page: number, limit: number, search: string) =>
+    `b2b:organizations:p=${page}:l=${limit}:q=${search.trim().toLowerCase()}`,
+  organization: (id: string) => `b2b:organization:${id}`,
+  members: (id: string) => `b2b:members:${id}`,
+  branchRequests: (status: string, page: number) => `b2b:branch-requests:${status}:p=${page}`,
+  recovery: (status: string, page: number) => `b2b:recovery:${status}:p=${page}`,
+};
+
+/** After any write: drop list caches (next visit refetches) and the org's own entries. */
+export function invalidateB2b(orgId?: string) {
+  queryClient.invalidateQueriesByPrefix('b2b:organizations:');
+  queryClient.invalidateQueriesByPrefix('b2b:recovery:');
+  queryClient.invalidateQueriesByPrefix('b2b:branch-requests:');
+  if (orgId) {
+    queryClient.invalidateQuery(b2bKeys.organization(orgId));
+    queryClient.invalidateQueriesByPrefix(b2bKeys.members(orgId));
+  }
+}
+
+// ── Hooks ───────────────────────────────────────────────────────────────
+
+export interface AdminQueryState<T> {
+  data: T | undefined;
+  error: Error | null;
+  /** First load with nothing cached. */
+  loading: boolean;
+  /** Any network activity (including background revalidation). */
+  refreshing: boolean;
+  refetch: () => Promise<void>;
+}
+
+/**
+ * Read hook over the shared queryClient: cached data renders immediately,
+ * stale data revalidates in the background, identical requests are
+ * de-duplicated across components, and unmounting aborts the request.
+ * Pass `key = null` to skip.
+ */
+export function useAdminQuery<T>(
+  key: string | null,
+  fetcher: (signal?: AbortSignal) => Promise<T>,
+  options: { staleTime?: number } = {},
+): AdminQueryState<T> {
+  const staleTime = options.staleTime ?? 30_000;
+  const fetcherRef = useRef(fetcher);
+  useEffect(() => {
+    fetcherRef.current = fetcher;
+  });
+
+  // Data is kept per key so switching keys never shows another key's result.
+  const [entry, setEntry] = useState<{ key: string | null; data: T | undefined }>(() => ({
+    key,
+    data: key ? queryClient.getQueryData<T>(key) : undefined,
+  }));
+  const data =
+    entry.key === key ? entry.data : key ? queryClient.getQueryData<T>(key) : undefined;
+  const [error, setError] = useState<Error | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const run = useCallback(
+    async (force: boolean, signal?: AbortSignal) => {
+      if (!key || signal?.aborted) return;
+      setRefreshing(true);
+      setError(null);
+      try {
+        const next = await queryClient.fetchQuery<T>(key, (s) => fetcherRef.current(s), {
+          staleTime,
+          forceRefresh: force,
+          signal,
+        });
+        if (!signal?.aborted) setEntry({ key, data: next });
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError' || signal?.aborted) return;
+        setError(err instanceof Error ? err : new Error('Request failed.'));
+      } finally {
+        if (!signal?.aborted) setRefreshing(false);
+      }
+    },
+    [key, staleTime],
+  );
+
+  useEffect(() => {
+    if (!key) return;
+    const unsubscribe = queryClient.subscribe<T>(key, (next) => setEntry({ key, data: next }));
+    const controller = new AbortController();
+    // Start after the effect commits (state updates belong to the async callback).
+    void Promise.resolve().then(() => run(false, controller.signal));
+    return () => {
+      unsubscribe();
+      controller.abort();
+    };
+  }, [key, run]);
+
+  return {
+    data,
+    error,
+    loading: Boolean(key) && data === undefined && !error,
+    refreshing,
+    refetch: () => run(true),
+  };
+}
+
+/** Write hook: tracks pending/error and runs invalidation after success. */
+export function useAdminMutation<A extends unknown[], R>(
+  fn: (...args: A) => Promise<R>,
+  opts: { onSuccess?: (result: R) => void | Promise<void> } = {},
+) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<AdminApiError | Error | null>(null);
+  const fnRef = useRef(fn);
+  const optsRef = useRef(opts);
+  useEffect(() => {
+    fnRef.current = fn;
+    optsRef.current = opts;
+  });
+
+  const mutate = useCallback(async (...args: A): Promise<R | undefined> => {
+    setPending(true);
+    setError(null);
+    try {
+      const result = await fnRef.current(...args);
+      await optsRef.current.onSuccess?.(result);
+      return result;
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error('Request failed.'));
+      return undefined;
+    } finally {
+      setPending(false);
+    }
+  }, []);
+
+  return { mutate, pending, error, reset: () => setError(null) };
+}
+
+// ── Infinite lists ───────────────────────────────────────────────────────
+
+export interface InfiniteListState<T> {
+  items: T[];
+  /** First page in flight (nothing to show yet for this query). */
+  loading: boolean;
+  /** A further page in flight. */
+  loadingMore: boolean;
+  error: Error | null;
+  hasMore: boolean;
+  loadMore: () => void;
+  reload: () => void;
+}
+
+/**
+ * Cursor-paged list that fetches in batches as the user scrolls.
+ * Changing `deps` (e.g. the search text) starts over; responses from an older
+ * query are dropped, so fast typing never shows stale results.
+ */
+export function useInfiniteList<T extends { id: string }, P extends CursorPage<T> = CursorPage<T>>(
+  fetchPage: (cursor: string | null, signal: AbortSignal) => Promise<P>,
+  deps: ReadonlyArray<unknown>,
+  options: { enabled?: boolean; onFirstPage?: (page: P) => void } = {},
+): InfiniteListState<T> {
+  const enabled = options.enabled ?? true;
+  const fetchRef = useRef(fetchPage);
+  const onFirstRef = useRef(options.onFirstPage);
+  useEffect(() => {
+    fetchRef.current = fetchPage;
+    onFirstRef.current = options.onFirstPage;
+  });
+
+  const depsKey = JSON.stringify(deps);
+  const [state, setState] = useState<{
+    key: string;
+    items: T[];
+    cursor: string | null;
+    done: boolean;
+    pending: boolean;
+    error: Error | null;
+  }>({ key: '', items: [], cursor: null, done: false, pending: false, error: null });
+  const [reloadTick, setReloadTick] = useState(0);
+  const generation = useRef(0);
+  const inFlight = useRef<AbortController | null>(null);
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  });
+
+  const loadPage = useCallback(
+    (key: string, cursor: string | null, gen: number) => {
+      inFlight.current?.abort();
+      const controller = new AbortController();
+      inFlight.current = controller;
+      setState((s) =>
+        s.key === key ? { ...s, pending: true, error: null } : { key, items: [], cursor: null, done: false, pending: true, error: null },
+      );
+      fetchRef
+        .current(cursor, controller.signal)
+        .then((page) => {
+          if (gen !== generation.current || controller.signal.aborted) return;
+          if (cursor === null) onFirstRef.current?.(page);
+          setState((s) => {
+            const base = cursor === null ? [] : s.items;
+            const seen = new Set(base.map((i) => i.id));
+            return {
+              key,
+              items: [...base, ...page.items.filter((i) => !seen.has(i.id))],
+              cursor: page.meta.nextCursor,
+              done: !page.meta.nextCursor,
+              pending: false,
+              error: null,
+            };
+          });
+        })
+        .catch((err: unknown) => {
+          if (gen !== generation.current || (err as Error)?.name === 'AbortError') return;
+          setState((s) => ({
+            ...s,
+            pending: false,
+            error: err instanceof Error ? err : new Error('Request failed.'),
+          }));
+        });
+    },
+    [],
+  );
+
+  // New query (or reload): bump the generation and fetch the first batch.
+  useEffect(() => {
+    if (!enabled) return;
+    const gen = ++generation.current;
+    const key = `${depsKey}#${reloadTick}`;
+    void Promise.resolve().then(() => {
+      if (gen === generation.current) loadPage(key, null, gen);
+    });
+    return () => {
+      inFlight.current?.abort();
+    };
+  }, [depsKey, reloadTick, enabled, loadPage]);
+
+  const currentKey = `${depsKey}#${reloadTick}`;
+  const isCurrent = state.key === currentKey;
+
+  const loadMore = useCallback(() => {
+    const s = stateRef.current;
+    if (s.pending || s.done || s.error || !s.cursor || !s.key) return;
+    loadPage(s.key, s.cursor, generation.current);
+  }, [loadPage]);
+
+  return {
+    items: isCurrent ? state.items : [],
+    loading: enabled && (!isCurrent || (state.pending && state.items.length === 0)),
+    loadingMore: isCurrent && state.pending && state.items.length > 0,
+    error: isCurrent ? state.error : null,
+    hasMore: isCurrent ? !state.done : true,
+    loadMore,
+    reload: () => setReloadTick((t) => t + 1),
+  };
+}

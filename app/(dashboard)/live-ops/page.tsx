@@ -80,7 +80,7 @@ export default function LiveOperationsPage() {
       const items = await queryClient.fetchQuery<BookingItem[]>(
         'bookings:live-ops',
         async (sig) => {
-          const url = `/api/bookings/live-ops${forceRefresh ? '?force=true' : ''}`;
+          const url = `/api/bookings/live-ops${forceRefresh ? '?refresh=true' : ''}`;
           const res = await fetch(url, { signal: sig });
           if (!res.ok) throw new Error(`Failed to load live dispatch queue (${res.status})`);
           const data = await res.json();
@@ -96,7 +96,13 @@ export default function LiveOperationsPage() {
       const currentSelected = selectedBookingRef.current;
       if (currentSelected) {
         const updated = items.find((b: BookingItem) => b.id === currentSelected.id);
-        if (updated && (updated.status !== currentSelected.status || updated.paymentStatus !== currentSelected.paymentStatus)) {
+        if (
+          updated &&
+          (updated.status !== currentSelected.status ||
+            updated.paymentStatus !== currentSelected.paymentStatus ||
+            updated.technician?.id !== currentSelected.technician?.id ||
+            updated.totalAmount !== currentSelected.totalAmount)
+        ) {
           setSelectedBooking(updated);
         }
       }
@@ -213,8 +219,12 @@ export default function LiveOperationsPage() {
         body: JSON.stringify({ status: 'CANCELLED', reason }),
       });
       if (res.ok) {
+        if (selectedBooking?.id === cancelBookingTarget.id) {
+          setSelectedBooking(null);
+        }
         setCancelBookingTarget(null);
         queryClient.invalidateQuery('bookings:live-ops');
+        queryClient.invalidateQueriesByPrefix('bookings:list');
         queryClient.invalidateQuery('dashboard:operations-overview');
         fetchLiveOps(true, true);
       }

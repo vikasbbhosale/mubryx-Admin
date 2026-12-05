@@ -18,6 +18,57 @@ import { SERVER_API_URL } from '@/lib/api';
 
 const UPLOAD_PATH_RE = /^\/(?:api\/v1\/)?(?:public\/)?uploads\/[A-Za-z0-9._\-\/%]+$/;
 const WASABI_HOST_RE = /^(?:[a-z0-9-]+\.)*wasabisys\.com$/i;
+const MUBRYX_S3_VHOST_RE = /^mubryx-[a-z0-9.-]+\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/i;
+const S3_PATH_STYLE_RE = /^s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/i;
+
+function isAllowedObjectStorageUrl(parsed: URL): boolean {
+  if (parsed.protocol !== 'https:' || parsed.port) return false;
+  const hostname = parsed.hostname.toLowerCase();
+
+  if (WASABI_HOST_RE.test(hostname)) return true;
+
+  const configuredBucket = process.env.AWS_S3_BUCKET_NAME?.trim().toLowerCase();
+  const configuredRegion = process.env.AWS_REGION?.trim().toLowerCase();
+  const configuredEndpoint = process.env.AWS_S3_ENDPOINT?.trim();
+
+  if (configuredEndpoint) {
+    try {
+      const ep = new URL(configuredEndpoint);
+      if (hostname === ep.hostname.toLowerCase()) return true;
+    } catch {
+      // Ignore malformed custom endpoint env
+    }
+  }
+
+  if (configuredBucket) {
+    const allowedVHosts = new Set<string>([
+      `${configuredBucket}.s3.amazonaws.com`,
+      `${configuredBucket}.s3-accelerate.amazonaws.com`,
+    ]);
+    if (configuredRegion) {
+      allowedVHosts.add(`${configuredBucket}.s3.${configuredRegion}.amazonaws.com`);
+      allowedVHosts.add(`${configuredBucket}.s3-fips.${configuredRegion}.amazonaws.com`);
+    }
+    if (allowedVHosts.has(hostname)) return true;
+    if (
+      S3_PATH_STYLE_RE.test(hostname) &&
+      parsed.pathname.toLowerCase().startsWith(`/${configuredBucket}/`)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  // Fallback when Admin deploy env omits AWS_S3_BUCKET_NAME: restrict to mubryx-* S3 hosts
+  if (MUBRYX_S3_VHOST_RE.test(hostname)) return true;
+  if (
+    S3_PATH_STYLE_RE.test(hostname) &&
+    /^\/mubryx-[a-z0-9.-]+\//i.test(parsed.pathname)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 const SIGNED_QUERY_KEYS = ['exp', 'sig'];
 
@@ -58,14 +109,14 @@ function resolveAllowedUrl(rawTarget: string): { url: string; isBackend: boolean
   // Absolute URL pointing at an upload path on any (old/LAN/prod) backend host:
   // keep only the path and re-home it onto the configured backend.
   const uploadIdx = parsed.pathname.search(/\/(?:public\/)?uploads\//);
-  if (uploadIdx !== -1 && !WASABI_HOST_RE.test(parsed.hostname)) {
+  if (uploadIdx !== -1 && !isAllowedObjectStorageUrl(parsed)) {
     const path = parsed.pathname.substring(uploadIdx);
     if (!UPLOAD_PATH_RE.test(path) || path.includes('..')) return null;
     return { url: `${backendBase}${path}${signedQuery(rawTarget)}`, isBackend: true };
   }
 
-  // Object storage (Wasabi), HTTPS only, default port only
-  if (parsed.protocol === 'https:' && !parsed.port && WASABI_HOST_RE.test(parsed.hostname)) {
+  // Object storage (S3 or legacy Wasabi), HTTPS only, default port only
+  if (isAllowedObjectStorageUrl(parsed)) {
     return { url: parsed.toString(), isBackend: false };
   }
 
@@ -92,12 +143,33 @@ export async function GET(request: NextRequest) {
       if (token) headers.Authorization = `Bearer ${token}`;
     }
 
-    const res = await fetch(resolved.url, {
+    let res = await fetch(resolved.url, {
       method: 'GET',
       headers,
       cache: 'no-store',
       redirect: 'manual',
     });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      const nextTarget = location ? resolveAllowedUrl(location) : null;
+      if (!nextTarget) {
+        return NextResponse.json(
+          { message: 'Blocked untrusted storage redirect' },
+          { status: 502 },
+        );
+      }
+      const nextHeaders: Record<string, string> = { Accept: 'image/*,application/pdf' };
+      if (nextTarget.isBackend && headers.Authorization) {
+        nextHeaders.Authorization = headers.Authorization;
+      }
+      res = await fetch(nextTarget.url, {
+        method: 'GET',
+        headers: nextHeaders,
+        cache: 'no-store',
+        redirect: 'manual',
+      });
+    }
 
     if (!res.ok) {
       return NextResponse.json(

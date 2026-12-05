@@ -24,10 +24,14 @@ export async function GET(request: NextRequest) {
       ? data.items
       : [];
 
-    // Resolve media URLs through secure proxy
-    const resolveMediaUrl = (url?: string | null) => {
+    // Route KYC/profile images through the authenticated admin proxy by technician ID + docType
+    const resolveMediaUrl = (
+      techId: string,
+      docType: 'profile' | 'aadhaar' | 'license',
+      url?: string | null,
+    ) => {
       if (!url) return null;
-      return `/api/d2c/documents?url=${encodeURIComponent(url)}`;
+      return `/api/d2c/technicians/${encodeURIComponent(techId)}/documents/${docType}/view`;
     };
 
     const mapped = items.map((t: any) => ({
@@ -51,9 +55,9 @@ export async function GET(request: NextRequest) {
       submittedAt: t.submittedAt ?? null,
       approvedAt: t.approvedAt ?? null,
       approvedByAdminId: t.approvedByAdminId ?? null,
-      profilePhotoUrl: resolveMediaUrl(t.profilePhotoUrl),
-      aadhaarPhotoUrl: resolveMediaUrl(t.aadhaarPhotoUrl),
-      drivingLicenseUrl: resolveMediaUrl(t.drivingLicenseUrl),
+      profilePhotoUrl: resolveMediaUrl(t.id, 'profile', t.profilePhotoUrl),
+      aadhaarPhotoUrl: resolveMediaUrl(t.id, 'aadhaar', t.aadhaarPhotoUrl),
+      drivingLicenseUrl: resolveMediaUrl(t.id, 'license', t.drivingLicenseUrl),
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
       assignedJobsCount: t._count?.assignedJobs ?? 0,

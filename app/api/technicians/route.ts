@@ -47,8 +47,12 @@ export async function GET(request: NextRequest) {
       dateOfBirth: t.dateOfBirth || '',
       gender: t.gender || 'MALE',
       profilePhoto:
-        (t.profilePhoto && !t.profilePhoto.startsWith('mock://') && (t.profilePhoto.startsWith('http://') || t.profilePhoto.startsWith('https://')))
-          ? t.profilePhoto
+        t.profilePhoto && !t.profilePhoto.startsWith('mock://')
+          ? t.profilePhoto.startsWith('http://') || t.profilePhoto.startsWith('https://')
+            ? t.profilePhoto
+            : t.profilePhoto.startsWith('/')
+              ? `/api/d2c/documents?url=${encodeURIComponent(t.profilePhoto)}`
+              : null
           : null,
       currentCity: t.currentCity || '',
       pinCode: t.pinCode || '',
