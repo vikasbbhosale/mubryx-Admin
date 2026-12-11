@@ -389,6 +389,16 @@ export interface WorkOrderDetail extends Omit<WorkOrderRow, 'organization'> {
   };
   /** The dedicated technician's field record (billing evidence). */
   job?: WorkOrderJob | null;
+  /** Linked tax invoice summary once issued from /b2b-billing. */
+  invoice?: {
+    id: string;
+    invoiceNumber: string;
+    status: B2bInvoiceStatus;
+    totalPaise: number;
+    issuedAt: string;
+    dueDate: string;
+    settledAt: string | null;
+  } | null;
 }
 
 export interface WorkOrderJobPhoto extends WorkOrderPhoto {
@@ -499,12 +509,592 @@ export interface WorkOrderCandidates {
   items: WorkOrderCandidate[];
 }
 
+export type BillingStage = 'IN_PROGRESS' | 'BILL_PENDING' | 'ISSUED' | 'CANCELLED';
+
+export type EntityBillingStatus = 'BILL_PENDING' | 'IN_PROGRESS' | 'ISSUED' | 'IDLE';
+
+export type B2bInvoiceStatus = 'ISSUED' | 'SETTLED' | 'CANCELLED';
+
+export type B2bInvoiceLineType = 'SERVICE' | 'SPARE_PART' | 'OTHER_FEE';
+
+export interface BillingOverviewSummary {
+  inProgress: number;
+  billPending: number;
+  issued: number;
+  totalBilledPaise: number;
+  settledPaise: number;
+  outstandingPaise: number;
+}
+
+export interface BillingOverviewOrg {
+  id: string;
+  internalCode: string;
+  legalName: string;
+  displayName: string;
+  businessType: BusinessType;
+  status: OrganizationStatus;
+  branchCount: number;
+  inProgressCount: number;
+  billPendingCount: number;
+  issuedCount: number;
+  totalBilledPaise: number;
+  settledPaise: number;
+  outstandingPaise: number;
+  billingStatus: EntityBillingStatus;
+}
+
+export interface BillingOverviewBranch {
+  id: string;
+  organizationId: string;
+  name: string;
+  code: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  isActive: boolean;
+  approvalStatus: 'IN_REVIEW' | 'APPROVED' | 'REJECTED';
+  inProgressCount: number;
+  billPendingCount: number;
+  issuedCount: number;
+  totalBilledPaise: number;
+  settledPaise: number;
+  outstandingPaise: number;
+  latestInvoice: {
+    id: string;
+    invoiceNumber: string;
+    totalPaise: number;
+    status: B2bInvoiceStatus;
+    issuedAt: string;
+  } | null;
+  billingStatus: EntityBillingStatus;
+}
+
+export interface BillingOverviewResponse {
+  summary: BillingOverviewSummary;
+  organizations: BillingOverviewOrg[];
+  branches: BillingOverviewBranch[];
+}
+
+export interface BillingQueueInvoiceSummary {
+  id: string;
+  invoiceNumber: string;
+  status: B2bInvoiceStatus;
+  serviceChargePaise: number;
+  sparePartsPaise: number;
+  otherFeesPaise: number;
+  subtotalPaise: number;
+  taxPaise: number;
+  totalPaise: number;
+  issuedAt: string;
+  dueDate: string;
+  settledAt: string | null;
+}
+
+export interface BillingQueueItem {
+  id: string;
+  requestNumber: string;
+  organization: {
+    id: string;
+    displayName: string;
+    legalName: string;
+    internalCode: string;
+  };
+  branch: {
+    id: string;
+    name: string;
+    code: string;
+    city: string;
+    state: string;
+    pinCode: string;
+  };
+  workOrderStatus: WorkOrderStatus;
+  billingStage: BillingStage;
+  urgency: WorkOrderUrgency;
+  serviceId: string;
+  serviceTitle: string;
+  categoryName: string;
+  issueSummary: string;
+  catalogServicePricePaise: number;
+  technicianName: string | null;
+  partsSummary: {
+    totalActive: number;
+    confirmed: number;
+    pendingVerification: number;
+    rejected: number;
+  };
+  verifiedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  invoice: BillingQueueInvoiceSummary | null;
+}
+
+export interface BillingPreparedLine {
+  lineType: B2bInvoiceLineType;
+  description: string;
+  partCode: string | null;
+  sourcePartId: string | null;
+  hsnSacCode: string;
+  quantity: number;
+  unit: string;
+  unitPricePaise: number;
+  partStatus: 'CONFIRMED' | 'PENDING_VERIFICATION' | 'REJECTED' | null;
+}
+
+export interface B2bAdminInvoiceLine {
+  id: string;
+  lineType: B2bInvoiceLineType;
+  description: string;
+  partCode: string | null;
+  sourcePartId: string | null;
+  hsnSacCode: string | null;
+  quantity: number;
+  unit: string;
+  unitPricePaise: number;
+  totalPaise: number;
+}
+
+export interface B2bAdminInvoice {
+  id: string;
+  invoiceNumber: string;
+  workOrderId: string;
+  organizationId: string;
+  organizationName: string;
+  organizationLegalName: string;
+  organizationCode: string;
+  organizationGstin: string | null;
+  branchId: string;
+  branchName: string;
+  branchCode: string;
+  branchAddress: string;
+  branchState: string;
+  requestNumber: string;
+  serviceId: string;
+  serviceTitle: string;
+  categoryName: string;
+  technicianName: string | null;
+  issueCause: string | null;
+  workSummary: string | null;
+  resolution: string | null;
+  serviceDate: string | null;
+  completedAt: string | null;
+  status: B2bInvoiceStatus;
+  currency: 'INR';
+  serviceChargePaise: number;
+  sparePartsPaise: number;
+  otherFeesPaise: number;
+  subtotalPaise: number;
+  gstRatePercent: number;
+  isInterState: boolean;
+  placeOfSupply: string;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  taxPaise: number;
+  totalPaise: number;
+  notes: string | null;
+  dueDate: string;
+  issuedAt: string;
+  issuedByAdminName: string;
+  settledAt: string | null;
+  settledReference: string | null;
+  pdfReady: boolean;
+  lines: B2bAdminInvoiceLine[];
+}
+
+export interface BillingPrepareResponse {
+  workOrder: {
+    id: string;
+    requestNumber: string;
+    status: WorkOrderStatus;
+    billingStage: BillingStage;
+    serviceId: string;
+    serviceTitle: string;
+    categoryName: string;
+    issueSummary: string;
+    organization: {
+      id: string;
+      internalCode: string;
+      legalName: string;
+      displayName: string;
+      businessType: BusinessType;
+    };
+    branch: {
+      id: string;
+      name: string;
+      code: string;
+      address: string;
+      city: string;
+      state: string;
+      pinCode: string;
+    };
+    completedAt: string | null;
+    verifiedAt: string | null;
+  };
+  detail: WorkOrderDetail;
+  serviceCatalog: {
+    id: string;
+    title: string;
+    priceRupees: number;
+    discountPriceRupees: number | null;
+    effectivePricePaise: number;
+  } | null;
+  suggestedLines: BillingPreparedLine[];
+  taxDefaults: {
+    gstRatePercent: number;
+    isInterState: boolean;
+    placeOfSupply: string;
+  };
+  existingInvoice: B2bAdminInvoice | null;
+}
+
+export interface IssueB2bInvoiceInput {
+  organizationGstin?: string;
+  isInterState?: boolean;
+  placeOfSupply?: string;
+  dueDate?: string;
+  notes?: string;
+  confirmPendingParts?: boolean;
+  pendingPartDecisions?: Array<{
+    partId: string;
+    decision: 'CONFIRM' | 'REJECT';
+    reason?: string;
+  }>;
+  lines: Array<{
+    lineType: B2bInvoiceLineType;
+    description: string;
+    partCode?: string;
+    sourcePartId?: string;
+    hsnSacCode?: string;
+    quantity: number;
+    unit?: string;
+    unitPricePaise: number;
+  }>;
+}
+
 export interface WorkOrderFilter {
   organizationId?: string;
   branchId?: string;
   /** ALL, OPEN, or a comma-separated list of statuses. */
   status?: string;
   search?: string;
+}
+
+// ── Job-Based Technician Attendance ─────────────────────────────────────────
+
+export type AttendanceStatus =
+  | 'PRESENT'
+  | 'LATE'
+  | 'HALF_DAY'
+  | 'ABSENT'
+  | 'ON_LEAVE'
+  | 'WEEK_OFF';
+
+export interface AttendanceRecord {
+  id: string;
+  status: AttendanceStatus;
+  checkInTime: string | null;
+  checkOutTime: string | null;
+  workHours: number | null;
+  notes: string | null;
+  markedByAdminName: string;
+  updatedByAdminName: string | null;
+  createdAt?: string;
+  updatedAt: string;
+}
+
+export interface AttendanceDailyOrgRef {
+  id: string;
+  displayName: string;
+  internalCode: string;
+  coveredPinCodes?: string[];
+}
+
+export interface AttendanceDailyTechnician {
+  technicianId: string;
+  fullName: string;
+  phone: string | null;
+  profilePhoto: string | null;
+  currentCity: string | null;
+  pinCode: string | null;
+  rating: number | null;
+  experienceYears: number | null;
+  workforceMode: WorkforceMode;
+  isOnline: boolean;
+  lastLocationUpdatedAt: string | null;
+  organizations: AttendanceDailyOrgRef[];
+  attendance: AttendanceRecord | null;
+  fieldActivity: {
+    hasActivity: boolean;
+    jobsStartedToday: number;
+    jobsCompletedToday: number;
+    dayReportsFiledToday: number;
+    visitedSiteToday: boolean;
+    activeOpenJobs: number;
+    missedDayReports: number;
+    firstActivityTime: string | null;
+  };
+  suggestion: {
+    status: AttendanceStatus;
+    reason: string;
+    suggestedCheckInTime: string | null;
+  } | null;
+  monthSnapshot: {
+    month: string;
+    presentDays: number;
+    lateDays: number;
+    halfDays: number;
+    absentDays: number;
+    onLeaveDays: number;
+    effectiveDays: number;
+    attendanceRate: number | null;
+    currentStreak: number;
+  };
+}
+
+export interface AttendanceRecentDay {
+  date: string;
+  dayOfMonth: number;
+  weekday: string;
+  monthShort: string;
+  isToday: boolean;
+  isSelected: boolean;
+  isFuture: boolean;
+  markedCount: number;
+  attendedCount: number;
+  totalTechnicians: number;
+}
+
+export interface AttendanceDailyResponse {
+  date: string;
+  today: string;
+  isToday: boolean;
+  isFuture: boolean;
+  weekday: string;
+  summary: {
+    totalTechnicians: number;
+    markedCount: number;
+    unmarkedCount: number;
+    presentCount: number;
+    lateCount: number;
+    halfDayCount: number;
+    absentCount: number;
+    onLeaveCount: number;
+    weekOffCount: number;
+    attendanceRate: number | null;
+    completionRate: number;
+    activeInFieldCount: number;
+    suggestedPresentCount: number;
+  };
+  recentDays: AttendanceRecentDay[];
+  filters: {
+    organizations: Array<{ id: string; displayName: string; internalCode: string }>;
+    cities: string[];
+  };
+  technicians: AttendanceDailyTechnician[];
+}
+
+export interface MarkAttendanceInput {
+  technicianId: string;
+  date: string;
+  status: AttendanceStatus;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  workHours?: number | null;
+  notes?: string | null;
+}
+
+export interface BulkMarkAttendanceInput {
+  date: string;
+  status: AttendanceStatus;
+  technicianIds?: string[];
+  onlyUnmarked?: boolean;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  notes?: string | null;
+}
+
+export interface BulkMarkAttendanceResult {
+  date: string;
+  status: AttendanceStatus;
+  markedCount: number;
+  skippedCount: number;
+  technicianIds: string[];
+}
+
+export interface AttendanceMonthlyTrendDay {
+  date: string;
+  dayOfMonth: number;
+  weekday: string;
+  isFuture: boolean;
+  isToday: boolean;
+  present: number;
+  late: number;
+  halfDay: number;
+  absent: number;
+  onLeave: number;
+  weekOff: number;
+  unmarked: number;
+  attendanceRate: number | null;
+}
+
+export interface AttendanceLeaderboardRow {
+  technicianId: string;
+  fullName: string;
+  phone: string | null;
+  profilePhoto: string | null;
+  currentCity: string | null;
+  pinCode: string | null;
+  workforceMode: WorkforceMode;
+  isOnline: boolean;
+  organizations: Array<{ id: string; displayName: string; internalCode: string }>;
+  presentDays: number;
+  lateDays: number;
+  halfDays: number;
+  absentDays: number;
+  onLeaveDays: number;
+  weekOffDays: number;
+  markedDays: number;
+  workingDaysMarked: number;
+  effectiveDays: number;
+  attendanceRate: number | null;
+  punctualityRate: number | null;
+  avgWorkHours: number | null;
+  unmarkedDays: number;
+  currentStreak: number;
+  bestStreak: number;
+  b2bJobsCompletedInMonth: number;
+  missedDayReports: number;
+}
+
+export interface AttendanceOverviewResponse {
+  month: string;
+  monthLabel: string;
+  daysInMonth: number;
+  elapsedDays: number;
+  totals: {
+    totalTechnicians: number;
+    avgAttendanceRate: number | null;
+    totalPresentDays: number;
+    totalLateDays: number;
+    totalHalfDays: number;
+    totalAbsentDays: number;
+    totalLeaveDays: number;
+    totalWeekOffDays: number;
+    totalEffectiveDays: number;
+    totalMarkedEntries: number;
+    perfectAttendanceCount: number;
+  };
+  dailyTrend: AttendanceMonthlyTrendDay[];
+  leaderboard: AttendanceLeaderboardRow[];
+  filters: {
+    organizations: Array<{ id: string; displayName: string; internalCode: string }>;
+    cities: string[];
+  };
+}
+
+export interface AttendanceTechnicianCalendarDay {
+  date: string;
+  dayOfMonth: number;
+  weekdayIndex: number;
+  weekday: string;
+  isToday: boolean;
+  isFuture: boolean;
+  record: AttendanceRecord | null;
+  fieldActivity: {
+    jobsStarted: number;
+    jobsCompleted: number;
+    dayReports: number;
+    visitedSite: boolean;
+  };
+}
+
+export interface AttendanceTechnicianStatsResponse {
+  month: string;
+  monthLabel: string;
+  firstWeekdayIndex: number;
+  daysInMonth: number;
+  technician: {
+    id: string;
+    fullName: string;
+    phone: string | null;
+    isActive: boolean;
+    profilePhoto: string | null;
+    currentCity: string | null;
+    pinCode: string | null;
+    rating: number | null;
+    experienceYears: number | null;
+    workforceMode: WorkforceMode;
+    workforceModeChangedAt: string | null;
+    isOnline: boolean;
+    lastLocationUpdatedAt: string | null;
+    organizations: Array<{
+      id: string;
+      displayName: string;
+      internalCode: string;
+      coveredPinCodes: string[];
+      effectiveFrom: string;
+    }>;
+  };
+  monthStats: {
+    presentDays: number;
+    lateDays: number;
+    halfDays: number;
+    absentDays: number;
+    onLeaveDays: number;
+    weekOffDays: number;
+    markedDays: number;
+    workingDaysMarked: number;
+    effectiveDays: number;
+    attendanceRate: number | null;
+    punctualityRate: number | null;
+    avgWorkHours: number | null;
+    unmarkedDays: number;
+    b2bJobsCompleted: number;
+    dayReportsSubmitted: number;
+    missedDayReports: number;
+  };
+  allTimeStats: {
+    presentDays: number;
+    lateDays: number;
+    halfDays: number;
+    absentDays: number;
+    onLeaveDays: number;
+    weekOffDays: number;
+    markedDays: number;
+    workingDaysMarked: number;
+    effectiveDays: number;
+    attendanceRate: number | null;
+    punctualityRate: number | null;
+    avgWorkHours: number | null;
+    currentStreak: number;
+    bestStreak: number;
+    firstMarkedDate: string | null;
+  };
+  calendar: AttendanceTechnicianCalendarDay[];
+  monthlyHistory: Array<{
+    month: string;
+    label: string;
+    attendanceRate: number | null;
+    effectiveDays: number;
+    presentDays: number;
+    halfDays: number;
+    absentDays: number;
+    onLeaveDays: number;
+    markedDays: number;
+  }>;
+  recentLogs: Array<{
+    id: string;
+    date: string;
+    weekday: string;
+    status: AttendanceStatus;
+    checkInTime: string | null;
+    checkOutTime: string | null;
+    workHours: number | null;
+    notes: string | null;
+    markedByAdminName: string;
+    updatedByAdminName: string | null;
+    updatedAt: string;
+  }>;
 }
 
 /**
@@ -886,6 +1476,160 @@ export const b2bAdminApi = {
   async assignWorkOrder(id: string, input: { technicianId: string; reason: string; expectedVersion?: number }) {
     return (await request<WorkOrderDetail>('POST', `work-orders/${enc(id)}/assign`, { body: input })).data;
   },
+
+  // ── B2B Billing & Official Invoices ─────────────────────────────────────
+  async billingOverview(organizationId?: string, signal?: AbortSignal) {
+    const q = new URLSearchParams();
+    if (organizationId) q.set('organizationId', organizationId);
+    const qs = q.toString();
+    return (
+      await request<BillingOverviewResponse>('GET', `billing/overview${qs ? `?${qs}` : ''}`, {
+        signal,
+      })
+    ).data;
+  },
+  async billingQueue(
+    params: {
+      organizationId?: string;
+      branchId?: string;
+      stage?: 'ALL' | 'BILL_PENDING' | 'IN_PROGRESS' | 'ISSUED';
+      search?: string;
+      cursor?: string | null;
+      limit?: number;
+    } = {},
+    signal?: AbortSignal,
+  ): Promise<CursorPage<BillingQueueItem>> {
+    const q = new URLSearchParams();
+    if (params.organizationId) q.set('organizationId', params.organizationId);
+    if (params.branchId) q.set('branchId', params.branchId);
+    if (params.stage) q.set('stage', params.stage);
+    if (params.search?.trim()) q.set('search', params.search.trim());
+    if (params.cursor) q.set('cursor', params.cursor);
+    if (params.limit) q.set('limit', String(params.limit));
+    const r = await request<BillingQueueItem[]>('GET', `billing/queue?${q}`, { signal });
+    const meta = (r.meta ?? {}) as unknown as Partial<CursorMeta>;
+    return {
+      items: r.data ?? [],
+      meta: { nextCursor: meta.nextCursor ?? null, limit: meta.limit ?? 25 },
+    };
+  },
+  async prepareWorkOrderBill(workOrderId: string, signal?: AbortSignal) {
+    return (
+      await request<BillingPrepareResponse>(
+        'GET',
+        `billing/work-orders/${enc(workOrderId)}/prepare`,
+        { signal },
+      )
+    ).data;
+  },
+  async issueWorkOrderBill(workOrderId: string, input: IssueB2bInvoiceInput) {
+    return (
+      await request<B2bAdminInvoice>('POST', `billing/work-orders/${enc(workOrderId)}/issue`, {
+        body: input,
+      })
+    ).data;
+  },
+  async getBillingInvoice(invoiceId: string, signal?: AbortSignal) {
+    return (await request<B2bAdminInvoice>('GET', `billing/invoices/${enc(invoiceId)}`, { signal })).data;
+  },
+  async settleBillingInvoice(
+    invoiceId: string,
+    input: { reference?: string; settledAt?: string },
+  ) {
+    return (
+      await request<B2bAdminInvoice>('POST', `billing/invoices/${enc(invoiceId)}/settle`, {
+        body: input,
+      })
+    ).data;
+  },
+  invoicePdfUrl(invoiceId: string): string {
+    return `/api/b2b/invoices/${enc(invoiceId)}/pdf`;
+  },
+
+  // ── Job-Based Technician Attendance ─────────────────────────────────────
+  async attendanceDaily(
+    params: {
+      date?: string;
+      search?: string;
+      status?: string;
+      organizationId?: string;
+      city?: string;
+    } = {},
+    signal?: AbortSignal,
+  ) {
+    const q = new URLSearchParams();
+    if (params.date) q.set('date', params.date);
+    if (params.search?.trim()) q.set('search', params.search.trim());
+    if (params.status && params.status !== 'ALL') q.set('status', params.status);
+    if (params.organizationId) q.set('organizationId', params.organizationId);
+    if (params.city) q.set('city', params.city);
+    const qs = q.toString();
+    return (
+      await request<AttendanceDailyResponse>(
+        'GET',
+        `attendance/daily${qs ? `?${qs}` : ''}`,
+        { signal },
+      )
+    ).data;
+  },
+  async markAttendance(input: MarkAttendanceInput) {
+    return (
+      await request<AttendanceRecord & { technicianId: string; date: string }>(
+        'PUT',
+        'attendance/mark',
+        { body: input },
+      )
+    ).data;
+  },
+  async clearAttendance(technicianId: string, date: string) {
+    const q = new URLSearchParams({ technicianId, date });
+    return (
+      await request<{ cleared: boolean; technicianId: string; date: string }>(
+        'DELETE',
+        `attendance/mark?${q}`,
+      )
+    ).data;
+  },
+  async bulkMarkAttendance(input: BulkMarkAttendanceInput) {
+    return (
+      await request<BulkMarkAttendanceResult>('POST', 'attendance/bulk-mark', {
+        body: input,
+      })
+    ).data;
+  },
+  async attendanceOverview(
+    params: { month?: string; organizationId?: string; city?: string } = {},
+    signal?: AbortSignal,
+  ) {
+    const q = new URLSearchParams();
+    if (params.month) q.set('month', params.month);
+    if (params.organizationId) q.set('organizationId', params.organizationId);
+    if (params.city) q.set('city', params.city);
+    const qs = q.toString();
+    return (
+      await request<AttendanceOverviewResponse>(
+        'GET',
+        `attendance/overview${qs ? `?${qs}` : ''}`,
+        { signal },
+      )
+    ).data;
+  },
+  async attendanceTechnicianStats(
+    technicianId: string,
+    month?: string,
+    signal?: AbortSignal,
+  ) {
+    const q = new URLSearchParams();
+    if (month) q.set('month', month);
+    const qs = q.toString();
+    return (
+      await request<AttendanceTechnicianStatsResponse>(
+        'GET',
+        `attendance/technicians/${enc(technicianId)}/stats${qs ? `?${qs}` : ''}`,
+        { signal },
+      )
+    ).data;
+  },
 };
 
 // ── Cache keys & invalidation ─────────────────────────────────────────────
@@ -900,12 +1644,47 @@ export const b2bKeys = {
   recovery: (status: string, page: number) => `b2b:recovery:${status}:p=${page}`,
   workOrderOverview: (orgId: string) => `b2b:wo-overview:${orgId || 'all'}`,
   workOrder: (id: string) => `b2b:wo:${id}`,
+  billingOverview: (orgId: string) => `b2b:billing-overview:${orgId || 'all'}`,
+  billingPrepare: (workOrderId: string) => `b2b:billing-prepare:${workOrderId}`,
+  billingInvoice: (invoiceId: string) => `b2b:billing-invoice:${invoiceId}`,
+  attendanceDaily: (date: string, orgId: string, city: string, status: string, search: string) =>
+    `b2b:att-daily:d=${date}:o=${orgId}:c=${city}:st=${status}:q=${search.trim().toLowerCase()}`,
+  attendanceOverview: (month: string, orgId: string, city: string) =>
+    `b2b:att-overview:m=${month}:o=${orgId}:c=${city}`,
+  attendanceTechStats: (technicianId: string, month: string) =>
+    `b2b:att-tech:${technicianId}:m=${month}`,
 };
+
+export function invalidateAttendance(technicianId?: string) {
+  queryClient.invalidateQueriesByPrefix('b2b:att-daily:');
+  queryClient.invalidateQueriesByPrefix('b2b:att-overview:');
+  if (technicianId) {
+    queryClient.invalidateQueriesByPrefix(`b2b:att-tech:${technicianId}:`);
+  } else {
+    queryClient.invalidateQueriesByPrefix('b2b:att-tech:');
+  }
+}
 
 /** After a service-request change: refresh counts and that request. */
 export function invalidateWorkOrders(id?: string) {
   queryClient.invalidateQueriesByPrefix('b2b:wo-overview:');
-  if (id) queryClient.invalidateQuery(b2bKeys.workOrder(id));
+  queryClient.invalidateQueriesByPrefix('b2b:billing-overview:');
+  if (id) {
+    queryClient.invalidateQuery(b2bKeys.workOrder(id));
+    queryClient.invalidateQuery(b2bKeys.billingPrepare(id));
+  }
+}
+
+export function invalidateBilling(workOrderId?: string, invoiceId?: string) {
+  queryClient.invalidateQueriesByPrefix('b2b:billing-overview:');
+  queryClient.invalidateQueriesByPrefix('b2b:wo-overview:');
+  if (workOrderId) {
+    queryClient.invalidateQuery(b2bKeys.workOrder(workOrderId));
+    queryClient.invalidateQuery(b2bKeys.billingPrepare(workOrderId));
+  }
+  if (invoiceId) {
+    queryClient.invalidateQuery(b2bKeys.billingInvoice(invoiceId));
+  }
 }
 
 /** After any write: drop list caches (next visit refetches) and the org's own entries. */

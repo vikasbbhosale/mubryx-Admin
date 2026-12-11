@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from 'react';
-import { Briefcase, Loader2, RefreshCw, Search, Star, Users, X } from 'lucide-react';
+import Link from 'next/link';
+import { Briefcase, CalendarCheck2, Loader2, RefreshCw, Search, Star, Users, X } from 'lucide-react';
 import {
   b2bAdminApi,
   useAdminMutation,
@@ -87,15 +88,24 @@ export default function BusinessTechniciansPage() {
             task-based ones take retail offers.
           </p>
         </div>
-        <Button
-          icon={<RefreshCw className={`w-3.5 h-3.5 ${list.loading ? 'animate-spin' : ''}`} />}
-          onClick={() => {
-            setModeOverride({});
-            list.reload();
-          }}
-        >
-          Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/attendance"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/20 transition-colors"
+          >
+            <CalendarCheck2 className="w-3.5 h-3.5" />
+            Daily Attendance
+          </Link>
+          <Button
+            icon={<RefreshCw className={`w-3.5 h-3.5 ${list.loading ? 'animate-spin' : ''}`} />}
+            onClick={() => {
+              setModeOverride({});
+              list.reload();
+            }}
+          >
+            Refresh
+          </Button>
+        </div>
       </div>
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">

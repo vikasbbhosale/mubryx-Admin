@@ -245,7 +245,7 @@ function WorkspaceInner({ view }: { view: WorkspaceView }) {
 
   const onChanged = (next: WorkOrderDetail) => {
     setPatches((p) => ({ ...p, [next.id]: rowPatch(next) }));
-    invalidateWorkOrders();
+    invalidateWorkOrders(next.id);
     void global.refetch();
     if (orgId) void scoped.refetch();
   };

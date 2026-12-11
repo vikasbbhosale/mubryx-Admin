@@ -57,8 +57,39 @@ const ROUTES: Array<{ method: string; pattern: RegExp; query?: string[] }> = [
   },
   { method: 'GET', pattern: new RegExp(`^work-orders/${ID}$`) },
   { method: 'GET', pattern: new RegExp(`^work-orders/${ID}/candidates$`) },
+  { method: 'POST', pattern: new RegExp(`^work-orders/${ID}/parts/${ID}/decision$`) },
   { method: 'POST', pattern: new RegExp(`^work-orders/${ID}/(hold|resume|cancel|urgency|notes|assign)$`) },
   { method: 'POST', pattern: new RegExp(`^recovery-requests/${ID}/resolve$`) },
+  // B2B Billing & Invoicing (admin-verified post-completion invoices + 18% GST).
+  { method: 'GET', pattern: /^billing\/overview$/, query: ['organizationId'] },
+  {
+    method: 'GET',
+    pattern: /^billing\/queue$/,
+    query: ['organizationId', 'branchId', 'stage', 'search', 'cursor', 'limit'],
+  },
+  { method: 'GET', pattern: new RegExp(`^billing/work-orders/${ID}/prepare$`) },
+  { method: 'POST', pattern: new RegExp(`^billing/work-orders/${ID}/issue$`) },
+  { method: 'GET', pattern: new RegExp(`^billing/invoices/${ID}$`) },
+  { method: 'POST', pattern: new RegExp(`^billing/invoices/${ID}/settle$`) },
+  // Job-Based Technician Attendance (daily register, bulk mark, analytics, stats).
+  {
+    method: 'GET',
+    pattern: /^attendance\/daily$/,
+    query: ['date', 'search', 'status', 'organizationId', 'city'],
+  },
+  { method: 'PUT', pattern: /^attendance\/mark$/ },
+  { method: 'DELETE', pattern: /^attendance\/mark$/, query: ['technicianId', 'date'] },
+  { method: 'POST', pattern: /^attendance\/bulk-mark$/ },
+  {
+    method: 'GET',
+    pattern: /^attendance\/overview$/,
+    query: ['month', 'organizationId', 'city'],
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^attendance/technicians/${ID}/stats$`),
+    query: ['month'],
+  },
 ];
 
 type Ctx = { params: Promise<{ path: string[] }> };
@@ -115,9 +146,15 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
   const noStore = { 'Cache-Control': 'no-store' };
 
   if (!res.ok) {
-    const message = Array.isArray(json?.message)
-      ? json.message.join(' ')
-      : json?.message || json?.error?.message || `Request failed (${res.status}).`;
+    const detailText =
+      json?.error === 'VALIDATION_ERROR' && Array.isArray(json?.details)
+        ? json.details.filter((d: unknown): d is string => typeof d === 'string').join(' ')
+        : '';
+    const message = detailText
+      ? detailText
+      : Array.isArray(json?.message)
+        ? json.message.join(' ')
+        : json?.message || json?.error?.message || `Request failed (${res.status}).`;
     return NextResponse.json(
       {
         message,

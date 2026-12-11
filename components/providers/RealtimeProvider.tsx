@@ -30,7 +30,11 @@ export default function RealtimeProvider({ children }: { children: React.ReactNo
       // screen opened next reads fresh data (open screens refetch themselves).
       if (event === 'b2b:work-order' || event === '__resync__') {
         queryClient.invalidateQueriesByPrefix('b2b:wo-overview:');
-        if (data?.workOrderId) queryClient.invalidateQuery(`b2b:wo:${data.workOrderId}`);
+        queryClient.invalidateQueriesByPrefix('b2b:billing-overview:');
+        if (data?.workOrderId) {
+          queryClient.invalidateQuery(`b2b:wo:${data.workOrderId}`);
+          queryClient.invalidateQuery(`b2b:billing-prepare:${data.workOrderId}`);
+        }
       }
     });
     return () => {

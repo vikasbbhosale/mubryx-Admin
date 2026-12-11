@@ -119,6 +119,10 @@ function eventTitle(e: WorkOrderEvent): string {
       return 'New start code issued';
     case 'HAPPY_CODE_REGENERATED':
       return 'New happy code issued';
+    case 'INVOICE_ISSUED':
+      return 'Tax invoice issued';
+    case 'INVOICE_SETTLED':
+      return 'Tax invoice settled';
     default:
       return e.toStatus ? STATUS_META[e.toStatus]?.label ?? e.type : e.type;
   }
@@ -388,9 +392,31 @@ export function WorkOrderDrawer({
                 </div>
               )}
               {!actions.hold && !actions.resume && !actions.cancel && !actions.urgency && !actions.assign && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  This request is {STATUS_META[wo.status].label.toLowerCase()}; only notes can be added.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {wo.invoice
+                      ? `Invoice ${wo.invoice.invoiceNumber} (${wo.invoice.status}) · ₹${(wo.invoice.totalPaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+                      : `This request is ${STATUS_META[wo.status].label.toLowerCase()}; only notes can be added.`}
+                  </p>
+                  {wo.status === 'VERIFIED' && !wo.invoice && (
+                    <a
+                      href={`/b2b-billing?org=${encodeURIComponent(wo.organization.id)}&branch=${encodeURIComponent(wo.branch.id)}&stage=BILL_PENDING&workOrder=${encodeURIComponent(wo.id)}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+                    >
+                      Verify &amp; Issue Bill
+                    </a>
+                  )}
+                  {wo.invoice && (
+                    <a
+                      href={b2bAdminApi.invoicePdfUrl(wo.invoice.id)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      Download Invoice PDF
+                    </a>
+                  )}
+                </div>
               )}
             </div>
             {actionError && !reasonFor && <InlineError error={actionError} />}

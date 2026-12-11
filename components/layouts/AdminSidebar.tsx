@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { 
   LayoutDashboard, 
   Activity, 
@@ -29,6 +29,7 @@ import {
   ClipboardList,
   ReceiptText,
   HardHat,
+  CalendarCheck2,
   GitBranchPlus,
   KeyRound,
 } from 'lucide-react';
@@ -50,27 +51,41 @@ interface NavSection {
   items: NavItem[];
 }
 
+const SIDEBAR_KEY = 'mubryx_sidebar_collapsed';
+const SIDEBAR_EVENT = 'mubryx-sidebar-change';
+
+function subscribeSidebar(cb: () => void) {
+  window.addEventListener('storage', cb);
+  window.addEventListener(SIDEBAR_EVENT, cb);
+  return () => {
+    window.removeEventListener('storage', cb);
+    window.removeEventListener(SIDEBAR_EVENT, cb);
+  };
+}
+
+function getSidebarSnapshot(): boolean {
+  return localStorage.getItem(SIDEBAR_KEY) === 'true';
+}
+
+function getSidebarServerSnapshot(): boolean {
+  return false;
+}
+
 export default function AdminSidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
+  const collapsed = useSyncExternalStore(
+    subscribeSidebar,
+    getSidebarSnapshot,
+    getSidebarServerSnapshot,
+  );
   const [showSignoutConfirm, setShowSignoutConfirm] = useState(false);
   const b2bCounts = useB2bNavCounts();
 
-  // Restore collapsed state from localStorage if available
-  useEffect(() => {
-    const saved = localStorage.getItem('mubryx_sidebar_collapsed');
-    if (saved !== null) {
-      setCollapsed(saved === 'true');
-    }
-  }, []);
-
   const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem('mubryx_sidebar_collapsed', String(next));
-      return next;
-    });
+    const next = !collapsed;
+    localStorage.setItem(SIDEBAR_KEY, String(next));
+    window.dispatchEvent(new Event(SIDEBAR_EVENT));
   };
 
   const handleLogout = async () => {
@@ -112,6 +127,7 @@ export default function AdminSidebar() {
         { name: 'Service Requests', href: '/service-requests', icon: ClipboardList, count: b2bCounts.requests },
         { name: 'Business Billing', href: '/b2b-billing', icon: ReceiptText },
         { name: 'Business Technicians', href: '/b2b-technicians', icon: HardHat },
+        { name: 'Attendance', href: '/attendance', icon: CalendarCheck2 },
         { name: 'Branch Requests', href: '/branch-requests', icon: GitBranchPlus, count: b2bCounts.branches },
         { name: 'Recovery Requests', href: '/recovery-requests', icon: KeyRound, count: b2bCounts.recovery },
       ],
