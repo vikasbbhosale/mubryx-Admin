@@ -26,6 +26,12 @@ export default function RealtimeProvider({ children }: { children: React.ReactNo
       if (event.startsWith('d2c:') || event === '__resync__') {
         queryClient.invalidateQueriesByPrefix('d2c:');
       }
+      // Business service requests: drop cached counts and that request, so any
+      // screen opened next reads fresh data (open screens refetch themselves).
+      if (event === 'b2b:work-order' || event === '__resync__') {
+        queryClient.invalidateQueriesByPrefix('b2b:wo-overview:');
+        if (data?.workOrderId) queryClient.invalidateQuery(`b2b:wo:${data.workOrderId}`);
+      }
     });
     return () => {
       unsubscribe();

@@ -232,7 +232,9 @@ export function useRealtimeRefresh(
   options: { prefixes?: string[]; debounceMs?: number } = {},
 ) {
   const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
   const { prefixes = OPS_PREFIXES, debounceMs = 600 } = options;
   const prefixKey = prefixes.join('|');
 
@@ -250,6 +252,44 @@ export function useRealtimeRefresh(
       unsubscribe();
     };
   }, [prefixKey, debounceMs]);
+}
+
+/** Socket event the backend sends admins for every business service-request change. */
+export const B2B_WORK_ORDER_EVENT = 'b2b:work-order';
+
+/**
+ * Calls `onChange(ids)` (debounced, batched) when business service requests
+ * change: `ids` are the request ids reported in the window, or `null` after a
+ * reconnect / foreground resync (anything may have changed: refetch all).
+ */
+export function useB2bWorkOrderChanges(
+  onChange: (ids: Set<string> | null) => void,
+  debounceMs = 500,
+) {
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let ids: Set<string> | null = new Set();
+    const unsubscribe = adminRealtime.subscribe(({ event, data }) => {
+      if (event === RESYNC_EVENT) ids = null;
+      else if (event === B2B_WORK_ORDER_EVENT && typeof data?.workOrderId === 'string') ids?.add(data.workOrderId);
+      else return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        const batch = ids;
+        ids = new Set();
+        timer = null;
+        onChangeRef.current(batch);
+      }, debounceMs);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [debounceMs]);
 }
 
 export function useRealtimeState(): AdminRealtimeState {

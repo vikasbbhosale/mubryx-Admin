@@ -2,24 +2,23 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Building2, Plus, RefreshCw, Search } from 'lucide-react';
 import { b2bAdminApi, b2bKeys, useAdminQuery } from '@/lib/b2b-admin';
 import { OnboardBusinessModal } from '@/components/b2b/OnboardBusinessModal';
-import { RecoveryRequestsPanel } from '@/components/b2b/RecoveryRequestsPanel';
-import { BranchRequestsPanel } from '@/components/b2b/BranchRequestsPanel';
 import { Button, formatDate, InlineError, OrgStatusBadge, TextInput } from '@/components/b2b/ui';
 
 const PAGE_SIZE = 20;
 
-type Tab = 'organizations' | 'branches' | 'recovery';
-
 function BusinessesInner() {
   const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
+  // Branch and recovery requests have their own pages now; keep old links working.
   const tabParam = searchParams.get('tab');
-  const tab: Tab = tabParam === 'recovery' || tabParam === 'branches' ? tabParam : 'organizations';
+  useEffect(() => {
+    if (tabParam === 'branches') router.replace('/branch-requests');
+    else if (tabParam === 'recovery') router.replace('/recovery-requests');
+  }, [tabParam, router]);
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -36,31 +35,12 @@ function BusinessesInner() {
   }, [searchInput]);
 
   const orgs = useAdminQuery(
-    tab === 'organizations' ? b2bKeys.organizations(page, PAGE_SIZE, search) : null,
+    b2bKeys.organizations(page, PAGE_SIZE, search),
     (signal) => b2bAdminApi.listOrganizations({ page, limit: PAGE_SIZE, search }, signal),
   );
-  // Open-request count for the tab label (cheap: one row).
-  const openRecovery = useAdminQuery(b2bKeys.recovery('OPEN', 0), (signal) =>
-    b2bAdminApi.listRecoveryRequests({ status: 'OPEN', page: 1, limit: 1 }, signal),
-  );
-
-  const pendingBranches = useAdminQuery(b2bKeys.branchRequests('IN_REVIEW', 0), (signal) =>
-    b2bAdminApi.listBranchRequests({ status: 'IN_REVIEW', page: 1, limit: 1 }, signal),
-  );
-  const pendingBranchCount = pendingBranches.data?.meta.total ?? 0;
-
   const items = orgs.data?.items ?? [];
   const total = orgs.data?.meta.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const openCount = openRecovery.data?.meta.total ?? 0;
-
-  const setTab = (next: Tab) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (next !== 'organizations') params.set('tab', next);
-    else params.delete('tab');
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname);
-  };
 
   return (
     <div className="space-y-4 pb-12">
@@ -83,8 +63,6 @@ function BusinessesInner() {
             }
             onClick={() => {
               void orgs.refetch();
-              void openRecovery.refetch();
-              void pendingBranches.refetch();
             }}
           >
             Refresh
@@ -99,38 +77,6 @@ function BusinessesInner() {
         </div>
       </div>
 
-      <div className="flex items-center gap-1 text-xs border-b border-slate-200 dark:border-slate-800">
-        {[
-          { id: 'organizations' as const, label: 'Organizations' },
-          {
-            id: 'branches' as const,
-            label: `Branch requests${pendingBranchCount ? ` (${pendingBranchCount} waiting)` : ''}`,
-          },
-          {
-            id: 'recovery' as const,
-            label: `Recovery requests${openCount ? ` (${openCount} open)` : ''}`,
-          },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`px-3 py-2 -mb-px border-b-2 font-semibold cursor-pointer transition-colors ${
-              tab === t.id
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'recovery' ? (
-        <RecoveryRequestsPanel onChanged={() => void openRecovery.refetch()} />
-      ) : tab === 'branches' ? (
-        <BranchRequestsPanel onChanged={() => void pendingBranches.refetch()} />
-      ) : (
         <>
           <div className="relative max-w-md">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -265,7 +211,6 @@ function BusinessesInner() {
             </div>
           )}
         </>
-      )}
 
       <OnboardBusinessModal
         open={onboardOpen}

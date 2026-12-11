@@ -34,14 +34,9 @@ import {
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CaseDrawer } from '@/components/ui/CaseDrawer';
 import { DestructiveModal } from '@/components/ui/DestructiveModal';
+import { BookingSparePartsPanel, type BookingSparePartLine } from '@/components/bookings/BookingSparePartsPanel';
 
-interface BookingSparePartItem {
-  id: string;
-  name: string;
-  category?: string;
-  unitPrice: number;
-  quantity: number;
-}
+type BookingSparePartItem = BookingSparePartLine;
 
 interface DiagnosticItem {
   id: string;
@@ -134,6 +129,7 @@ interface Booking {
   otp: string | null;
   happyCode: string | null;
   invoiceNumber?: string | null;
+  isFinalized?: boolean;
   invoiceUrl?: string | null;
   invoiceGeneratedAt?: string | null;
   hasInvoice?: boolean;
@@ -744,34 +740,18 @@ export default function BookingsPage() {
               </div>
             </div>
 
-            {/* Spare Parts Used Snapshot */}
-            {drawerBookingDetail.spareParts && drawerBookingDetail.spareParts.length > 0 && (
-              <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-                    Spare Parts Installed
-                  </span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800">
-                    {drawerBookingDetail.spareParts.length} Part(s)
-                  </span>
-                </div>
-                <div className="divide-y divide-slate-200 dark:divide-slate-800/60 text-xs">
-                  {drawerBookingDetail.spareParts.map((part) => (
-                    <div key={part.id} className="py-2 flex items-center justify-between">
-                      <div>
-                        <span className="text-slate-900 dark:text-white font-medium block">{part.name}</span>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {part.category || 'General Component'} • ₹{Number(part.unitPrice).toFixed(0)} × {part.quantity}
-                        </span>
-                      </div>
-                      <span className="font-mono font-bold text-slate-900 dark:text-white">
-                        ₹{(Number(part.unitPrice) * part.quantity).toFixed(0)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* Spare parts used, per service item (with checks for parts waiting for verification) */}
+            <BookingSparePartsPanel
+              bookingId={drawerBookingDetail.id}
+              parts={drawerBookingDetail.spareParts ?? []}
+              items={drawerBookingDetail.items ?? []}
+              locked={Boolean(drawerBookingDetail.invoiceNumber || drawerBookingDetail.isFinalized)}
+              onChanged={() => {
+                queryClient.invalidateQuery(`booking:detail:${drawerBookingDetail.id}`);
+                openBookingDrawer(drawerBookingDetail, true);
+                fetchBookings(true, true);
+              }}
+            />
 
             {/* Diagnostic Intelligence & Asset Provenance */}
             {drawerBookingDetail.diagnostics && drawerBookingDetail.diagnostics.length > 0 && (

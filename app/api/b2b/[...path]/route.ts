@@ -48,6 +48,16 @@ const ROUTES: Array<{ method: string; pattern: RegExp; query?: string[] }> = [
   },
   { method: 'PUT', pattern: new RegExp(`^technicians/${ID}/workforce-mode$`) },
   { method: 'GET', pattern: /^recovery-requests$/, query: ['status', 'page', 'limit'] },
+  // Service requests (work orders) raised by business members.
+  { method: 'GET', pattern: /^work-orders\/overview$/, query: ['organizationId'] },
+  {
+    method: 'GET',
+    pattern: /^work-orders$/,
+    query: ['organizationId', 'branchId', 'status', 'search', 'cursor', 'limit'],
+  },
+  { method: 'GET', pattern: new RegExp(`^work-orders/${ID}$`) },
+  { method: 'GET', pattern: new RegExp(`^work-orders/${ID}/candidates$`) },
+  { method: 'POST', pattern: new RegExp(`^work-orders/${ID}/(hold|resume|cancel|urgency|notes|assign)$`) },
   { method: 'POST', pattern: new RegExp(`^recovery-requests/${ID}/resolve$`) },
 ];
 
@@ -112,6 +122,7 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       {
         message,
         ...(json?.field ? { field: json.field } : {}),
+        ...(typeof json?.error === 'string' ? { code: json.error } : {}),
         ...(Array.isArray(json?.details) ? { details: json.details } : {}),
       },
       { status: res.status, headers: noStore },

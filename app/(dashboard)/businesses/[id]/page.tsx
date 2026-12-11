@@ -22,6 +22,7 @@ import {
   Users,
   Wrench,
   X,
+  ClipboardList,
 } from 'lucide-react';
 import {
   AdminApiError,
@@ -146,6 +147,13 @@ export default function BusinessDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/service-requests?org=${encodeURIComponent(o.id)}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border shadow-xs bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700"
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            Service requests
+          </Link>
           <Button
             icon={<RefreshCw className={`w-3.5 h-3.5 ${org.refreshing ? 'animate-spin' : ''}`} />}
             onClick={() => void refresh()}
@@ -201,7 +209,7 @@ export default function BusinessDetailPage() {
         <Notice tone="warning">
           {o.openRecoveryRequests} open recovery request{o.openRecoveryRequests > 1 ? 's' : ''} for
           this business.{' '}
-          <Link href="/businesses?tab=recovery" className="font-semibold underline">
+          <Link href="/recovery-requests" className="font-semibold underline">
             Review requests
           </Link>
         </Notice>

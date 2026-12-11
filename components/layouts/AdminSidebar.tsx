@@ -18,7 +18,6 @@ import {
   LogOut, 
   ChevronLeft, 
   ChevronRight,
-  Shield,
   ShieldCheck,
   Wrench,
   Clock,
@@ -27,14 +26,23 @@ import {
   History,
   MapPin,
   Building2,
+  ClipboardList,
+  ReceiptText,
+  HardHat,
+  GitBranchPlus,
+  KeyRound,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { useB2bNavCounts } from '@/lib/b2b-nav-counts';
 
 interface NavItem {
   name: string;
   href: string;
-  icon: any;
+  icon: LucideIcon;
   badge?: string;
   badgeColor?: string;
+  /** Items waiting for action; shown when above zero. */
+  count?: number;
 }
 
 interface NavSection {
@@ -47,6 +55,7 @@ export default function AdminSidebar() {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [showSignoutConfirm, setShowSignoutConfirm] = useState(false);
+  const b2bCounts = useB2bNavCounts();
 
   // Restore collapsed state from localStorage if available
   useEffect(() => {
@@ -100,6 +109,11 @@ export default function AdminSidebar() {
       title: 'Mubryx Business',
       items: [
         { name: 'Businesses', href: '/businesses', icon: Building2, badge: 'B2B', badgeColor: 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30' },
+        { name: 'Service Requests', href: '/service-requests', icon: ClipboardList, count: b2bCounts.requests },
+        { name: 'Business Billing', href: '/b2b-billing', icon: ReceiptText },
+        { name: 'Business Technicians', href: '/b2b-technicians', icon: HardHat },
+        { name: 'Branch Requests', href: '/branch-requests', icon: GitBranchPlus, count: b2bCounts.branches },
+        { name: 'Recovery Requests', href: '/recovery-requests', icon: KeyRound, count: b2bCounts.recovery },
       ],
     },
     {
@@ -202,6 +216,14 @@ export default function AdminSidebar() {
                     {!collapsed && <span className="truncate tracking-wide">{item.name}</span>}
                   </div>
 
+                  {!collapsed && !item.badge && item.count ? (
+                    <span
+                      className="min-w-5 text-center text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      title={`${item.count} waiting`}
+                    >
+                      {item.count > 99 ? '99+' : item.count}
+                    </span>
+                  ) : null}
                   {!collapsed && item.badge && (
                     <span
                       className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border uppercase ${

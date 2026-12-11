@@ -231,16 +231,305 @@ export interface OnboardResult {
   activationToken?: string;
 }
 
+
+// ── Service requests (work orders raised by business members) ────────────
+
+export type WorkOrderStatus =
+  | 'PENDING_ASSIGNMENT'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'ON_HOLD'
+  | 'WORK_SUBMITTED'
+  | 'VERIFIED'
+  | 'DISPUTED'
+  | 'CLOSED'
+  | 'CANCELLED';
+export type WorkOrderUrgency = 'NORMAL' | 'HIGH' | 'URGENT';
+
+export interface WorkOrderTotals {
+  total: number;
+  open: number;
+  byStatus: Partial<Record<WorkOrderStatus, number>>;
+  oldestPendingAt: string | null;
+}
+
+export interface WorkOrderOrgRow {
+  id: string;
+  displayName: string;
+  internalCode: string;
+  status: OrganizationStatus;
+  businessType: BusinessType;
+  total: number;
+  open: number;
+  pending: number;
+  lastRequestAt: string | null;
+}
+
+export interface WorkOrderBranchRow {
+  id: string;
+  name: string;
+  code: string;
+  city: string;
+  pinCode: string;
+  status: BranchStatus;
+  isActive: boolean;
+  total: number;
+  open: number;
+  pending: number;
+}
+
+export interface WorkOrderOverview {
+  totals: WorkOrderTotals;
+  /** All organizations with at least one request (no organization filter). */
+  organizations?: WorkOrderOrgRow[];
+  /** With an organization filter: that organization and every branch. */
+  organization?: {
+    id: string;
+    displayName: string;
+    internalCode: string;
+    status: OrganizationStatus;
+    businessType: BusinessType;
+  };
+  branches?: WorkOrderBranchRow[];
+}
+
+export interface WorkOrderRow {
+  id: string;
+  requestNumber: string;
+  organizationId: string;
+  branchId: string;
+  branchName: string;
+  branchCode: string | null;
+  branchPinCode: string;
+  branchAddress: string;
+  requesterMemberId: string;
+  requesterName: string;
+  serviceId: string;
+  serviceTitle: string;
+  serviceCategory: string;
+  categorySlug: string | null;
+  serviceImage: string | null;
+  issueSummary: string;
+  urgency: WorkOrderUrgency;
+  preferredWindow: string;
+  contactAvailability?: string;
+  building?: string;
+  floor?: string;
+  room?: string;
+  assetRef?: string;
+  notes?: string;
+  status: WorkOrderStatus;
+  version: number;
+  holdReasonSummary?: string;
+  cancelReason?: string;
+  cancelledAt?: string;
+  photoCount: number;
+  createdAt: string;
+  updatedAt: string;
+  organization: { id: string; displayName: string; internalCode: string };
+}
+
+export interface WorkOrderPhoto {
+  id: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+}
+
+export interface WorkOrderEvent {
+  id: string;
+  type: string;
+  fromStatus: WorkOrderStatus | null;
+  toStatus: WorkOrderStatus | null;
+  actorType: 'MEMBER' | 'ADMIN' | 'SYSTEM' | 'TECHNICIAN';
+  actorName: string | null;
+  actorAdminId: string | null;
+  actorMemberId: string | null;
+  note: string | null;
+  /** Internal notes are never shown to the business. */
+  internal: boolean;
+  createdAt: string;
+}
+
+export interface WorkOrderDetail extends Omit<WorkOrderRow, 'organization'> {
+  policyVersion: string | null;
+  organization: {
+    id: string;
+    displayName: string;
+    internalCode: string;
+    status: OrganizationStatus;
+    coordinatorName: string | null;
+  };
+  branch: {
+    id: string;
+    name: string;
+    code: string;
+    status: BranchStatus;
+    isActive: boolean;
+    isPinCovered: boolean;
+  };
+  requester: {
+    id: string;
+    fullName: string;
+    email: string | null;
+    phoneMasked: string | null;
+    designation: string | null;
+    status: string;
+    roles: string[];
+  };
+  attachments: WorkOrderPhoto[];
+  timeline: WorkOrderEvent[];
+  allowedActions: {
+    hold: boolean;
+    resume: boolean;
+    cancel: boolean;
+    urgency: boolean;
+    note: boolean;
+    assign?: boolean;
+  };
+  /** The dedicated technician's field record (billing evidence). */
+  job?: WorkOrderJob | null;
+}
+
+export interface WorkOrderJobPhoto extends WorkOrderPhoto {
+  createdAt?: string;
+}
+
+export interface WorkOrderJobPart {
+  id: string;
+  name: string;
+  partNumber: string | null;
+  serialNumber: string | null;
+  quantity: number;
+  unit: string;
+  notes: string | null;
+  photoUrl: string | null;
+  technicianName: string;
+  removedAt: string | null;
+  removedReason: string | null;
+  createdAt: string;
+  /** Catalogue entry it was picked from (null when typed by the technician). */
+  partId?: string | null;
+  partCode?: string | null;
+  /** Only CONFIRMED, not removed parts may be billed. */
+  status?: 'CONFIRMED' | 'PENDING_VERIFICATION' | 'REJECTED';
+  verifiedAt?: string | null;
+}
+
+/** A day report. MISSED = the day ended without one (server-written); LATE = filed afterwards. */
+export interface WorkOrderJobRemark {
+  id: string;
+  workDate: string;
+  status: 'SUBMITTED' | 'LATE' | 'MISSED';
+  progress: string | null;
+  note: string;
+  pendingNote: string | null;
+  visitedSite: boolean | null;
+  nextVisitOn: string | null;
+  technicianName: string;
+  submittedAt: string | null;
+  editCount?: number;
+  lat?: number | null;
+  lng?: number | null;
+  /** Metres from where the job was started, when both positions are known. */
+  distanceMeters?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkOrderJobFlag {
+  code: string;
+  severity: 'high' | 'medium' | 'low';
+  message: string;
+}
+
+export interface WorkOrderJob {
+  status: WorkOrderStatus;
+  assignedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  verifiedAt: string | null;
+  technician: {
+    id?: string;
+    name: string;
+    phone: string | null;
+    photo: string | null;
+    rating: number | null;
+    assignedBy: 'ADMIN' | 'TECHNICIAN';
+  } | null;
+  codeAttempts?: { start: number; happy: number; max: number };
+  diagnosis: { cause: string; notes: string | null; at: string | null } | null;
+  noPartsUsed: boolean;
+  parts: WorkOrderJobPart[];
+  /** Admin view: counts for billing (pending parts need Mubryx's check first). */
+  partsBilling?: { billable: number; pendingVerification: number; removedOrRejected: number };
+  remarks: WorkOrderJobRemark[];
+  photos: { diagnosis: WorkOrderJobPhoto[]; part: WorkOrderJobPhoto[]; completion: WorkOrderJobPhoto[] };
+  resolution: string | null;
+  workSummary: string | null;
+  checklist: {
+    items: { key: string; label: string; done: boolean }[];
+    canComplete: boolean;
+    missedRemarkDays: string[];
+    lateRemarkDays?: string[];
+    happyCodeAttemptsLeft: number;
+  } | null;
+  positions?: {
+    start: { lat: number; lng: number | null } | null;
+    complete: { lat: number; lng: number | null } | null;
+  };
+  /** Admin-only signals for the bill review (late/missed reports, far-away reports, quick completion…). */
+  integrity?: { flags: WorkOrderJobFlag[] };
+}
+
+export interface WorkOrderCandidate {
+  id: string;
+  fullName: string;
+  phone: string | null;
+  photo: string | null;
+  rating: number | null;
+  city: string | null;
+  activeJobs: number;
+  current: boolean;
+}
+
+export interface WorkOrderCandidates {
+  eligible: boolean;
+  reason: string | null;
+  items: WorkOrderCandidate[];
+}
+
+export interface WorkOrderFilter {
+  organizationId?: string;
+  branchId?: string;
+  /** ALL, OPEN, or a comma-separated list of statuses. */
+  status?: string;
+  search?: string;
+}
+
+/**
+ * Photo links come either presigned from S3 (absolute) or as the backend's
+ * signed relative path, which is relayed through this console's own origin.
+ */
+export function resolveWorkOrderMediaUrl(url: string): string {
+  if (/^https:\/\//i.test(url)) return url;
+  const m = url.match(/^\/api\/v1\/b2b-media\/([A-Za-z0-9_-]{1,64})(\?.*)?$/);
+  return m ? `/api/b2b-media/${m[1]}${m[2] ?? ''}` : '';
+}
+
 // ── Transport ───────────────────────────────────────────────────────────────
 
 export class AdminApiError extends Error {
   readonly status: number;
   readonly field?: string;
-  constructor(message: string, status: number, field?: string) {
+  /** Machine-readable reason from the backend, e.g. VERSION_CONFLICT. */
+  readonly code?: string;
+  constructor(message: string, status: number, field?: string, code?: string) {
     super(message);
     this.name = 'AdminApiError';
     this.status = status;
     this.field = field;
+    this.code = code;
   }
 }
 
@@ -277,6 +566,7 @@ async function request<T>(
       json?.message || `Request failed (${res.status}).`,
       res.status,
       json?.field ?? json?.details?.[0]?.field,
+      typeof json?.code === 'string' ? json.code : undefined,
     );
   }
   return { data: json?.data as T, meta: json?.meta, raw: json };
@@ -534,6 +824,68 @@ export const b2bAdminApi = {
       )
     ).data;
   },
+  async workOrderOverview(organizationId?: string, signal?: AbortSignal) {
+    const q = new URLSearchParams();
+    if (organizationId) q.set('organizationId', organizationId);
+    return (await request<WorkOrderOverview>('GET', `work-orders/overview?${q}`, { signal })).data;
+  },
+  async listWorkOrders(
+    params: WorkOrderFilter & { cursor?: string | null; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<CursorPage<WorkOrderRow>> {
+    const q = new URLSearchParams();
+    if (params.organizationId) q.set('organizationId', params.organizationId);
+    if (params.branchId) q.set('branchId', params.branchId);
+    if (params.status && params.status !== 'ALL') q.set('status', params.status);
+    if (params.search?.trim()) q.set('search', params.search.trim().slice(0, 100));
+    if (params.cursor) q.set('cursor', params.cursor);
+    q.set('limit', String(params.limit ?? 25));
+    const r = await request<{ items: WorkOrderRow[]; nextCursor: string | null; total: number | null }>(
+      'GET',
+      `work-orders?${q}`,
+      { signal },
+    );
+    return {
+      items: r.data?.items ?? [],
+      meta: {
+        nextCursor: r.data?.nextCursor ?? null,
+        limit: params.limit ?? 25,
+        ...(typeof r.data?.total === 'number' ? { total: r.data.total } : {}),
+      },
+    };
+  },
+  async getWorkOrder(id: string, signal?: AbortSignal) {
+    return (await request<WorkOrderDetail>('GET', `work-orders/${enc(id)}`, { signal })).data;
+  },
+  async workOrderAction(
+    id: string,
+    action: 'hold' | 'resume' | 'cancel',
+    input: { reason: string; expectedVersion?: number },
+  ) {
+    return (await request<WorkOrderDetail>('POST', `work-orders/${enc(id)}/${action}`, { body: input })).data;
+  },
+  async setWorkOrderUrgency(id: string, input: { urgency: WorkOrderUrgency; expectedVersion?: number }) {
+    return (await request<WorkOrderDetail>('POST', `work-orders/${enc(id)}/urgency`, { body: input })).data;
+  },
+  /** Confirm a part for billing, or reject it with a reason (the technician is told). */
+  async decideWorkOrderPart(
+    id: string,
+    partId: string,
+    input: { decision: 'CONFIRM' | 'REJECT'; reason?: string },
+  ): Promise<WorkOrderDetail> {
+    return (
+      await request<WorkOrderDetail>('POST', `work-orders/${enc(id)}/parts/${enc(partId)}/decision`, { body: input })
+    ).data;
+  },
+  async addWorkOrderNote(id: string, input: { note: string; internal: boolean }) {
+    return (await request<WorkOrderDetail>('POST', `work-orders/${enc(id)}/notes`, { body: input })).data;
+  },
+  async workOrderCandidates(id: string, signal?: AbortSignal) {
+    return (await request<WorkOrderCandidates>('GET', `work-orders/${enc(id)}/candidates`, { signal })).data;
+  },
+  async assignWorkOrder(id: string, input: { technicianId: string; reason: string; expectedVersion?: number }) {
+    return (await request<WorkOrderDetail>('POST', `work-orders/${enc(id)}/assign`, { body: input })).data;
+  },
 };
 
 // ── Cache keys & invalidation ─────────────────────────────────────────────
@@ -546,7 +898,15 @@ export const b2bKeys = {
   members: (id: string) => `b2b:members:${id}`,
   branchRequests: (status: string, page: number) => `b2b:branch-requests:${status}:p=${page}`,
   recovery: (status: string, page: number) => `b2b:recovery:${status}:p=${page}`,
+  workOrderOverview: (orgId: string) => `b2b:wo-overview:${orgId || 'all'}`,
+  workOrder: (id: string) => `b2b:wo:${id}`,
 };
+
+/** After a service-request change: refresh counts and that request. */
+export function invalidateWorkOrders(id?: string) {
+  queryClient.invalidateQueriesByPrefix('b2b:wo-overview:');
+  if (id) queryClient.invalidateQuery(b2bKeys.workOrder(id));
+}
 
 /** After any write: drop list caches (next visit refetches) and the org's own entries. */
 export function invalidateB2b(orgId?: string) {
