@@ -11,6 +11,7 @@ import {
   Loader2,
   Package,
   Plus,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -90,13 +91,18 @@ export function BillIssueModal({
   );
 
   const [issuedInvoice, setIssuedInvoice] = useState<B2bAdminInvoice | null>(null);
+  const [editorBusy, setEditorBusy] = useState(false);
   const activeIssued = issuedInvoice ?? query.data?.existingInvoice ?? null;
   const wo = query.data?.workOrder;
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (editorBusy) return;
+        setIssuedInvoice(null);
+        onClose();
+      }}
       size="xl"
       title={
         activeIssued
@@ -128,8 +134,14 @@ export function BillIssueModal({
           key={query.data.workOrder.id}
           workOrderId={workOrderId}
           initialData={query.data}
+          refreshingParts={query.refreshing}
           onRefetchParts={() => query.refetch()}
-          onClose={onClose}
+          onBusyChange={setEditorBusy}
+          onClose={() => {
+            if (editorBusy) return;
+            setIssuedInvoice(null);
+            onClose();
+          }}
           onIssued={(inv) => {
             setIssuedInvoice(inv);
             onIssued(inv);
@@ -232,13 +244,17 @@ function IssuedConfirmationView({
 function BillEditorBody({
   workOrderId,
   initialData,
+  refreshingParts,
   onRefetchParts,
+  onBusyChange,
   onClose,
   onIssued,
 }: {
   workOrderId: string;
   initialData: BillingPrepareResponse;
+  refreshingParts: boolean;
   onRefetchParts: () => Promise<void>;
+  onBusyChange: (busy: boolean) => void;
   onClose: () => void;
   onIssued: (invoice: B2bAdminInvoice) => void;
 }) {
@@ -382,11 +398,13 @@ function BillEditorBody({
   };
 
   const handlePartDecision = async (partId: string, decision: 'CONFIRM' | 'REJECT') => {
+    if (submitting || partActionId) return;
     if (decision === 'REJECT' && partRejectReason.trim().length < 3) {
       setSubmitError('Please enter a short reason (at least 3 chars) to reject the spare part.');
       return;
     }
     setPartActionId(partId);
+    onBusyChange(true);
     setSubmitError(null);
     try {
       await b2bAdminApi.decideWorkOrderPart(workOrderId, partId, {
@@ -408,6 +426,7 @@ function BillEditorBody({
       setSubmitError(err instanceof Error ? err.message : 'Could not update part status.');
     } finally {
       setPartActionId(null);
+      onBusyChange(false);
     }
   };
 
@@ -423,8 +442,23 @@ function BillEditorBody({
       return;
     }
 
+    const trimmedGstin = organizationGstin.trim().toUpperCase();
+    if (trimmedGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(trimmedGstin)) {
+      setSubmitError(
+        'Enter a valid 15-character GSTIN (e.g. 27AABCU9603R1ZM), or leave blank if unregistered.',
+      );
+      return;
+    }
+
     if (lines.length === 0) {
       setSubmitError('Add at least one bill line item before issuing an invoice.');
+      return;
+    }
+
+    if (!confirmPendingParts && lines.some((l) => l.partStatus === 'PENDING_VERIFICATION')) {
+      setSubmitError(
+        'Confirm or reject pending technician spare parts (or enable auto-confirm) before issuing.',
+      );
       return;
     }
 
@@ -439,6 +473,10 @@ function BillEditorBody({
         setSubmitError(`Line #${i + 1} quantity must be between 0.001 and 10,000.`);
         return;
       }
+      if (!raw.unitRupees.trim()) {
+        setSubmitError(`Line #${i + 1} requires an amount (enter 0 if free/included).`);
+        return;
+      }
       const r = Number(raw.unitRupees);
       if (!Number.isFinite(r) || r < 0 || r > 5_000_000) {
         setSubmitError(`Line #${i + 1} price must be a valid amount between ₹0 and ₹50,00,000.`);
@@ -447,9 +485,10 @@ function BillEditorBody({
     }
 
     setSubmitting(true);
+    onBusyChange(true);
     try {
       const created = await b2bAdminApi.issueWorkOrderBill(workOrderId, {
-        organizationGstin: organizationGstin.trim() || undefined,
+        organizationGstin: trimmedGstin || undefined,
         isInterState,
         placeOfSupply: placeOfSupply.trim() || undefined,
         // Use noon UTC so the calendar date is identical in both IST (+05:30) and UTC
@@ -466,6 +505,7 @@ function BillEditorBody({
       );
     } finally {
       setSubmitting(false);
+      onBusyChange(false);
     }
   };
 
@@ -523,16 +563,27 @@ function BillEditorBody({
 
         {/* Technician Spare Parts Verification List */}
         <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
               <Package className="w-3.5 h-3.5 text-amber-600" />
               Technician Spare Parts ({activeParts.length})
             </div>
-            {pendingPartsCount > 0 && (
-              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300">
-                {pendingPartsCount} pending verify
-              </span>
-            )}
+            <div className="flex items-center gap-1.5">
+              {pendingPartsCount > 0 && (
+                <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                  {pendingPartsCount} pending verify
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void onRefetchParts()}
+                disabled={refreshingParts}
+                title="Refresh technician spare parts & proof"
+                className="p-1 rounded border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${refreshingParts ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
           </div>
 
           {activeParts.length === 0 ? (
@@ -590,6 +641,7 @@ function BillEditorBody({
                           <Button
                             variant="secondary"
                             loading={busy}
+                            disabled={Boolean(partActionId) && !busy}
                             icon={<Check className="w-3 h-3 text-emerald-600" />}
                             className="px-2 py-1 text-[10.5px]"
                             onClick={() => handlePartDecision(part.id, 'CONFIRM')}
@@ -950,7 +1002,7 @@ function BillEditorBody({
         )}
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={submitting || Boolean(partActionId)} onClick={onClose}>
             Cancel
           </Button>
           <Button

@@ -12,6 +12,7 @@ import {
   Flame,
   MapPin,
   Phone,
+  RefreshCw,
   Star,
   Trash2,
   Wrench,
@@ -165,14 +166,24 @@ function TechnicianStatsDrawerInner({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close stats drawer"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="secondary"
+              loading={statsQuery.refreshing}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
+              onClick={() => void statsQuery.refetch()}
+            >
+              Refresh
+            </Button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close stats drawer"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Month Selector Bar */}

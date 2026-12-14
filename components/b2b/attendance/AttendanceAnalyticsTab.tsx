@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Download,
   Flame,
+  RefreshCw,
   Search,
   TrendingUp,
   Users,
@@ -159,14 +160,24 @@ export function AttendanceAnalyticsTab({
           )}
         </div>
 
-        <Button
-          variant="primary"
-          disabled={!data || data.leaderboard.length === 0}
-          icon={<Download className="w-3.5 h-3.5" />}
-          onClick={() => data && downloadMonthlyAttendanceCsv(data)}
-        >
-          Export Payroll CSV
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            loading={overviewQuery.refreshing}
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+            onClick={() => void overviewQuery.refetch()}
+          >
+            Refresh
+          </Button>
+          <Button
+            variant="primary"
+            disabled={!data || data.leaderboard.length === 0}
+            icon={<Download className="w-3.5 h-3.5" />}
+            onClick={() => data && downloadMonthlyAttendanceCsv(data)}
+          >
+            Export Payroll CSV
+          </Button>
+        </div>
       </div>
 
       {overviewQuery.error && !data && (

@@ -70,7 +70,7 @@ export function AttendanceConsole() {
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [savingTechId, setSavingTechId] = useState<string | null>(null);
+  const [savingTechIds, setSavingTechIds] = useState<Set<string>>(() => new Set());
   const [actionBanner, setActionBanner] = useState<{
     tone: 'success' | 'info' | 'warning';
     text: string;
@@ -149,9 +149,13 @@ export function AttendanceConsole() {
     nextStatus: AttendanceStatus,
     useSuggestedTime = false,
   ) => {
-    if (savingTechId === tech.technicianId) return;
+    if (savingTechIds.has(tech.technicianId)) return;
     setActionError(null);
-    setSavingTechId(tech.technicianId);
+    setSavingTechIds((prev) => {
+      const next = new Set(prev);
+      next.add(tech.technicianId);
+      return next;
+    });
     try {
       await b2bAdminApi.markAttendance({
         technicianId: tech.technicianId,
@@ -169,7 +173,11 @@ export function AttendanceConsole() {
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to save attendance.');
     } finally {
-      setSavingTechId(null);
+      setSavingTechIds((prev) => {
+        const next = new Set(prev);
+        next.delete(tech.technicianId);
+        return next;
+      });
     }
   };
 
@@ -709,7 +717,7 @@ export function AttendanceConsole() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {rows.map((tech) => {
-                      const isSaving = savingTechId === tech.technicianId;
+                      const isSaving = savingTechIds.has(tech.technicianId);
                       const currentStatus = tech.attendance?.status ?? null;
                       const checked = selectedIds.has(tech.technicianId);
 

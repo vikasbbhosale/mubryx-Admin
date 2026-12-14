@@ -27,7 +27,6 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CaseDrawer } from '@/components/ui/CaseDrawer';
-import { useRealtimeRefresh } from '@/lib/realtime';
 
 interface WalletTransaction {
   id: string;
@@ -96,10 +95,6 @@ export default function FinancePage() {
       setRefreshing(false);
     }
   }, []);
-
-  useRealtimeRefresh(() => {
-    fetchFinanceData(true);
-  });
 
   useEffect(() => {
     fetchFinanceData();

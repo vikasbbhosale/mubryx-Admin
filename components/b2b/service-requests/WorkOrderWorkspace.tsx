@@ -7,7 +7,6 @@ import {
   Building2,
   Camera,
   ClipboardList,
-  Inbox,
   Loader2,
   RefreshCw,
   Search,
@@ -36,7 +35,6 @@ import {
   WorkOrderStatusBadge,
 } from './shared';
 import { WorkOrderDrawer } from './WorkOrderDrawer';
-import { useB2bWorkOrderChanges } from '@/lib/realtime';
 
 const PAGE_SIZE = 25;
 
@@ -51,7 +49,6 @@ function rowPatch(next: WorkOrderDetail): Partial<WorkOrderRow> {
     updatedAt: next.updatedAt,
   };
 }
-const POLL_MS = 30_000;
 
 /**
  * One status slice of the work-order queue. `statuses` is what the API
@@ -178,66 +175,8 @@ function WorkspaceInner({ view }: { view: WorkspaceView }) {
     [list.items, patches],
   );
 
-  // Background check for new requests matching this view (no list jump).
-  const [latest, setLatest] = useState<{ key: string; total: number } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const tick = async () => {
-      if (document.visibilityState !== 'visible') return;
-      try {
-        const page = await b2bAdminApi.listWorkOrders({ ...JSON.parse(filterKey), limit: 1 });
-        if (!cancelled && typeof page.meta.total === 'number') setLatest({ key: filterKey, total: page.meta.total });
-      } catch {
-        /* next tick retries */
-      }
-    };
-    const t = setInterval(() => {
-      void tick();
-      void global.refetch();
-      if (orgId) void scoped.refetch();
-    }, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch identities change every render
-  }, [filterKey, orgId]);
-  const newCount =
-    latest && latest.key === filterKey && listTotal !== null ? Math.max(0, latest.total - listTotal) : 0;
-
-  // Live: a change anywhere (business, technician, another admin) updates the
-  // counts and the "new requests" banner, and patches the visible rows in place
-  // (no list jump). The 30 s poll above stays as the fallback.
-  useB2bWorkOrderChanges((ids) => {
-    void global.refetch();
-    if (orgId) void scoped.refetch();
-    void (async () => {
-      try {
-        const page = await b2bAdminApi.listWorkOrders({ ...JSON.parse(filterKey), limit: 1 });
-        if (typeof page.meta.total === 'number') setLatest({ key: filterKey, total: page.meta.total });
-      } catch {
-        /* the poll retries */
-      }
-    })();
-    const shown = new Set(rows.map((r) => r.id));
-    const targets = ids ? [...ids].filter((id) => shown.has(id)) : [];
-    if (!ids) {
-      // After a reconnect anything may have changed: reload the list itself.
-      setPatches({});
-      list.reload();
-      return;
-    }
-    for (const id of targets.slice(0, 10)) {
-      b2bAdminApi
-        .getWorkOrder(id)
-        .then((next) => setPatches((p) => ({ ...p, [next.id]: rowPatch(next) })))
-        .catch(() => undefined);
-    }
-  }, 700);
-
   const refreshAll = () => {
     setPatches({});
-    setLatest(null);
     list.reload();
     void global.refetch();
     if (orgId) void scoped.refetch();
@@ -459,18 +398,6 @@ function WorkspaceInner({ view }: { view: WorkspaceView }) {
           </div>
 
           {view.notice}
-
-          {/* New requests notice */}
-          {newCount > 0 && (
-            <button
-              type="button"
-              onClick={refreshAll}
-              className="w-full flex items-center justify-center gap-2 py-2 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/20 cursor-pointer"
-            >
-              <Inbox className="w-3.5 h-3.5" />
-              {newCount === 1 ? '1 new request' : `${newCount} new requests`} — show
-            </button>
-          )}
 
           {/* List */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">

@@ -30,7 +30,6 @@ import {
   type WorkOrderUrgency,
 } from '@/lib/b2b-admin';
 import { queryClient } from '@/lib/query-client';
-import { useB2bWorkOrderChanges } from '@/lib/realtime';
 import { Button, formatDateTime, InlineError, Modal, TextArea } from '@/components/b2b/ui';
 import {
   ago,
@@ -194,10 +193,6 @@ export function WorkOrderDrawer({
     staleTime: 5_000,
   });
   const wo = q.data;
-  // Live: the technician's steps, reports and parts appear while this is open.
-  useB2bWorkOrderChanges((ids) => {
-    if (!ids || ids.has(id)) void q.refetch();
-  }, 400);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -464,7 +459,14 @@ export function WorkOrderDrawer({
                           key={p.id}
                           type="button"
                           aria-label={isBroken ? 'Reload photos' : `Open photo ${idx + 1}`}
-                          onClick={() => (isBroken ? void q.refetch() : setPhoto(idx))}
+                          onClick={() => {
+                            if (isBroken) {
+                              setBroken({});
+                              void q.refetch();
+                            } else {
+                              setPhoto(idx);
+                            }
+                          }}
                           className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {isBroken ? (

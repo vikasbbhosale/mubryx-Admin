@@ -170,7 +170,6 @@ interface Booking {
 }
 
 import { queryClient } from '@/lib/query-client';
-import { useRealtimeRefresh } from '@/lib/realtime';
 
 const getBookingsCacheKey = (tab: string, status: string, q: string) =>
   `bookings:list:${tab}:${status}:${q.trim().toLowerCase()}`;
@@ -316,14 +315,6 @@ export default function BookingsPage() {
       if (!forceRefresh) setDetailLoading(false);
     }
   }, []);
-
-  // Live updates: refetch the list AND open drawer details whenever a booking changes.
-  useRealtimeRefresh(() => {
-    fetchBookings(true, true);
-    if (selectedBookingRef.current) {
-      openBookingDrawer(selectedBookingRef.current, true);
-    }
-  });
 
   useEffect(() => {
     const controller = new AbortController();

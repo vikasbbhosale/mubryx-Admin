@@ -1244,13 +1244,24 @@ function D2cJobsContent() {
       {/* Tab 5: Completed & Documents */}
       {activeTab === 'COMPLETED_DOCS' && (
         <div className="space-y-4">
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Completed Jobs & Standardized Document Downloads
-            </h2>
-            <p className="text-xs text-slate-400">
-              Download bills and verification proofs strictly named as &lt;Customer_Name&gt;_&lt;Doc_Name&gt;.&lt;ext&gt;.
-            </p>
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Completed Jobs & Standardized Document Downloads
+              </h2>
+              <p className="text-xs text-slate-400">
+                Download bills and verification proofs strictly named as &lt;Customer_Name&gt;_&lt;Doc_Name&gt;.&lt;ext&gt;.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void fetchCompleted()}
+              disabled={loadingCompleted}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingCompleted ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
@@ -1326,13 +1337,24 @@ function D2cJobsContent() {
       {/* Tab 6: Audit Trail */}
       {activeTab === 'AUDIT_TRAIL' && (
         <div className="space-y-4">
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Global D2C Operations Audit Trail
-            </h2>
-            <p className="text-xs text-slate-400">
-              Immutable append-only record of all registrations, assignments, reassignments, priority escalations, and approvals.
-            </p>
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Global D2C Operations Audit Trail
+              </h2>
+              <p className="text-xs text-slate-400">
+                Immutable append-only record of all registrations, assignments, reassignments, priority escalations, and approvals.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void fetchAudit()}
+              disabled={loadingAudit}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">

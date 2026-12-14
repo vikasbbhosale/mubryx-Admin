@@ -28,7 +28,6 @@ import {
   type BillingOverviewResponse,
   type BillingQueueItem,
 } from '@/lib/b2b-admin';
-import { useB2bWorkOrderChanges } from '@/lib/realtime';
 import {
   Button,
   InlineError,
@@ -107,12 +106,6 @@ export function B2bBillingConsole() {
       ),
     [selectedOrgId, selectedBranchId, stageTab, debouncedQueueSearch],
   );
-
-  // Live Socket.IO auto-refresh when jobs complete (BILL_PENDING) or bills are issued/settled
-  useB2bWorkOrderChanges(() => {
-    void overviewQuery.refetch();
-    list.reload();
-  }, 600);
 
   const filteredOrgs = useMemo(() => {
     const all = overviewQuery.data?.organizations ?? [];

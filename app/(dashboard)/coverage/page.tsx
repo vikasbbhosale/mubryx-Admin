@@ -496,7 +496,10 @@ export default function CoverageManagementPage() {
           </div>
 
           <button
-            onClick={() => fetchCoverageData()}
+            onClick={() => {
+              void fetchCoverageData();
+              if (selectedCityId) void fetchCityPins(selectedCityId);
+            }}
             className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-xs"
             title="Refresh All"
           >

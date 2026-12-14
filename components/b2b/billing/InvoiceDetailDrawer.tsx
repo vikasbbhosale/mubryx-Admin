@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Download, Loader2, X } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, RefreshCw, X } from 'lucide-react';
 import {
   b2bAdminApi,
   b2bKeys,
@@ -9,7 +9,6 @@ import {
   useAdminQuery,
   type B2bAdminInvoice,
 } from '@/lib/b2b-admin';
-import { useB2bWorkOrderChanges } from '@/lib/realtime';
 import {
   Button,
   Field,
@@ -54,13 +53,6 @@ export function InvoiceDetailDrawer({
   }, [invoiceId, onClose]);
 
   const inv = query.data;
-
-  useB2bWorkOrderChanges((ids) => {
-    if (!inv) return;
-    if (ids === null || ids.has(inv.workOrderId)) {
-      void query.refetch();
-    }
-  }, 500);
 
   if (!invoiceId) return null;
 
@@ -123,6 +115,14 @@ export function InvoiceDetailDrawer({
             )}
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              loading={query.refreshing}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
+              onClick={() => void query.refetch()}
+            >
+              Refresh
+            </Button>
             {inv && (
               <Button
                 variant="primary"
