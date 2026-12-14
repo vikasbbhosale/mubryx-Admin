@@ -13,6 +13,7 @@ import { Button, InlineError, Modal, TextArea } from '@/components/b2b/ui';
 const REASON_TEXT: Record<string, string> = {
   NO_DEDICATED_TECHNICIAN: 'This business has no dedicated technician yet. Add one from the business page.',
   BRANCH_OUT_OF_AREA: 'No dedicated technician covers this branch’s PIN code.',
+  TECHNICIAN_SKILL_MISMATCH: 'No dedicated technician for this branch has the required service category skill.',
   TECHNICIAN_NOT_JOB_BASED: 'The dedicated technicians are not in job-based mode.',
   TECHNICIAN_NOT_APPROVED: 'The dedicated technicians are not approved.',
   TECHNICIAN_ACCOUNT_INACTIVE: 'The dedicated technicians’ accounts are inactive.',
@@ -76,7 +77,7 @@ export function AssignTechnicianModal({
       description={
         reassign
           ? `Currently ${current?.name}. ${wo.status === 'IN_PROGRESS' ? 'Work recorded so far stays on the job.' : ''}`
-          : 'Only this business’s dedicated, job-based technicians who cover the branch PIN are listed.'
+          : 'Only this business’s dedicated, job-based technicians who cover the branch PIN and hold this service skill are listed.'
       }
       onClose={() => !busy && onClose()}
       footer={

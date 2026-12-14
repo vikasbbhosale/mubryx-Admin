@@ -1862,12 +1862,14 @@ export function useInfiniteList<T extends { id: string }, P extends CursorPage<T
   });
 
   const loadPage = useCallback(
-    (key: string, cursor: string | null, gen: number) => {
+    (queryKey: string, cursor: string | null, gen: number) => {
       inFlight.current?.abort();
       const controller = new AbortController();
       inFlight.current = controller;
       setState((s) =>
-        s.key === key ? { ...s, pending: true, error: null } : { key, items: [], cursor: null, done: false, pending: true, error: null },
+        s.key === queryKey
+          ? { ...s, pending: true, error: null }
+          : { key: queryKey, items: [], cursor: null, done: false, pending: true, error: null },
       );
       fetchRef
         .current(cursor, controller.signal)
@@ -1878,7 +1880,7 @@ export function useInfiniteList<T extends { id: string }, P extends CursorPage<T
             const base = cursor === null ? [] : s.items;
             const seen = new Set(base.map((i) => i.id));
             return {
-              key,
+              key: queryKey,
               items: [...base, ...page.items.filter((i) => !seen.has(i.id))],
               cursor: page.meta.nextCursor,
               done: !page.meta.nextCursor,
@@ -1903,17 +1905,15 @@ export function useInfiniteList<T extends { id: string }, P extends CursorPage<T
   useEffect(() => {
     if (!enabled) return;
     const gen = ++generation.current;
-    const key = `${depsKey}#${reloadTick}`;
     void Promise.resolve().then(() => {
-      if (gen === generation.current) loadPage(key, null, gen);
+      if (gen === generation.current) loadPage(depsKey, null, gen);
     });
     return () => {
       inFlight.current?.abort();
     };
   }, [depsKey, reloadTick, enabled, loadPage]);
 
-  const currentKey = `${depsKey}#${reloadTick}`;
-  const isCurrent = state.key === currentKey;
+  const isCurrent = state.key === depsKey;
 
   const loadMore = useCallback(() => {
     const s = stateRef.current;

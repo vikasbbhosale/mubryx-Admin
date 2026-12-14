@@ -16,12 +16,12 @@ export function useB2bNavCounts(): { requests?: number; branches?: number; recov
     { staleTime: NAV_STALE_MS },
   );
   const branches = useAdminQuery(
-    b2bKeys.branchRequests('IN_REVIEW', 0),
+    b2bKeys.branchRequests('IN_REVIEW', 1),
     (s) => b2bAdminApi.listBranchRequests({ status: 'IN_REVIEW', page: 1, limit: 1 }, s),
     { staleTime: NAV_STALE_MS },
   );
   const recovery = useAdminQuery(
-    b2bKeys.recovery('OPEN', 0),
+    b2bKeys.recovery('OPEN', 1),
     (s) => b2bAdminApi.listRecoveryRequests({ status: 'OPEN', page: 1, limit: 1 }, s),
     { staleTime: NAV_STALE_MS },
   );

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, LifeBuoy, XCircle } from 'lucide-react';
+import { CheckCircle2, LifeBuoy, RefreshCw, XCircle } from 'lucide-react';
 import {
   b2bAdminApi,
   b2bKeys,
@@ -47,6 +47,10 @@ export function RecoveryRequestsPanel({ onChanged }: { onChanged?: () => void } 
     b2bAdminApi.listRecoveryRequests({ status, page, limit: 20 }, signal),
   );
 
+  const items = q.data?.items ?? [];
+  const total = q.data?.meta.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / 20));
+
   const resolve = useAdminMutation(
     (id: string, action: 'RESOLVED' | 'DISMISSED', text: string) =>
       b2bAdminApi.resolveRecoveryRequest(id, { status: action, note: text }),
@@ -55,36 +59,46 @@ export function RecoveryRequestsPanel({ onChanged }: { onChanged?: () => void } 
         invalidateB2b(closing?.req.organization?.id);
         setClosing(null);
         setNote('');
-        await q.refetch();
+        if (items.length <= 1 && page > 1) {
+          setPage((p) => Math.max(1, p - 1));
+        } else {
+          await q.refetch();
+        }
         onChanged?.();
       },
     },
   );
 
-  const items = q.data?.items ?? [];
-  const total = q.data?.meta.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / 20));
-
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-1 text-xs">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            onClick={() => {
-              setStatus(f.id);
-              setPage(1);
-            }}
-            className={`px-2.5 py-1 rounded-lg font-medium cursor-pointer transition-colors ${
-              status === f.id
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1">
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => {
+                setStatus(f.id);
+                setPage(1);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-medium cursor-pointer transition-colors ${
+                status === f.id
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <Button
+          variant="secondary"
+          loading={q.refreshing}
+          icon={<RefreshCw className="w-3.5 h-3.5" />}
+          onClick={() => void q.refetch()}
+        >
+          Refresh
+        </Button>
       </div>
 
       <InlineError error={q.error} />
@@ -96,10 +110,19 @@ export function RecoveryRequestsPanel({ onChanged }: { onChanged?: () => void } 
           <div className="p-8 text-center">
             <LifeBuoy className="w-6 h-6 mx-auto text-slate-300 dark:text-slate-600" />
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-              {status === 'OPEN'
-                ? 'No open requests. Businesses that cannot sign in appear here.'
-                : 'Nothing here yet.'}
+              {page > 1 && total > 0
+                ? `Page ${page} has no items left.`
+                : status === 'OPEN'
+                  ? 'No open requests. Businesses that cannot sign in appear here.'
+                  : 'Nothing here yet.'}
             </p>
+            {page > 1 && total > 0 && (
+              <div className="mt-3">
+                <Button variant="secondary" onClick={() => setPage(1)}>
+                  Go to page 1
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           items.map((r) => (

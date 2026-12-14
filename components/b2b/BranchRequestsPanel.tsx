@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Check, GitPullRequestArrow, MapPin, X } from 'lucide-react';
+import { Check, GitPullRequestArrow, MapPin, RefreshCw, X } from 'lucide-react';
 import {
   b2bAdminApi,
   b2bKeys,
@@ -32,30 +32,40 @@ export function BranchRequestsPanel({ onChanged }: { onChanged?: () => void }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-1 text-xs">
-        {(
-          [
-            ['IN_REVIEW', 'Waiting'],
-            ['APPROVED', 'Approved'],
-            ['REJECTED', 'Rejected'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => {
-              setStatus(value);
-              setPage(1);
-            }}
-            className={`px-2.5 py-1 rounded-lg font-medium cursor-pointer ${
-              status === value
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1">
+          {(
+            [
+              ['IN_REVIEW', 'Waiting'],
+              ['APPROVED', 'Approved'],
+              ['REJECTED', 'Rejected'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => {
+                setStatus(value);
+                setPage(1);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-medium cursor-pointer ${
+                status === value
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <Button
+          variant="secondary"
+          loading={q.refreshing}
+          icon={<RefreshCw className="w-3.5 h-3.5" />}
+          onClick={() => void q.refetch()}
+        >
+          Refresh
+        </Button>
       </div>
 
       {notice && <Notice tone="success">{notice}</Notice>}
@@ -68,12 +78,21 @@ export function BranchRequestsPanel({ onChanged }: { onChanged?: () => void }) {
           <div className="px-4 py-10 text-center">
             <GitPullRequestArrow className="w-6 h-6 mx-auto text-slate-300 dark:text-slate-600" />
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-              {status === 'IN_REVIEW'
-                ? 'No branch is waiting for verification.'
-                : status === 'APPROVED'
-                  ? 'No owner-requested branch has been approved yet.'
-                  : 'No branch request has been rejected.'}
+              {page > 1 && total > 0
+                ? `Page ${page} has no items left.`
+                : status === 'IN_REVIEW'
+                  ? 'No branch is waiting for verification.'
+                  : status === 'APPROVED'
+                    ? 'No owner-requested branch has been approved yet.'
+                    : 'No branch request has been rejected.'}
             </p>
+            {page > 1 && total > 0 && (
+              <div className="mt-3">
+                <Button variant="secondary" onClick={() => setPage(1)}>
+                  Go to page 1
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -156,7 +175,11 @@ export function BranchRequestsPanel({ onChanged }: { onChanged?: () => void }) {
           onDone={(msg) => {
             setNotice(msg);
             invalidateB2b(review.branch.organization?.id);
-            void q.refetch();
+            if (items.length <= 1 && page > 1) {
+              setPage((p) => Math.max(1, p - 1));
+            } else {
+              void q.refetch();
+            }
             onChanged?.();
           }}
         />

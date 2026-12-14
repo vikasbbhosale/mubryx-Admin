@@ -24,7 +24,6 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CaseDrawer } from '@/components/ui/CaseDrawer';
 import { DestructiveModal } from '@/components/ui/DestructiveModal';
 import { queryClient } from '@/lib/query-client';
-import { useRealtimeRefresh } from '@/lib/realtime';
 
 interface BookingItem {
   id: string;
@@ -116,48 +115,11 @@ export default function LiveOperationsPage() {
     }
   }, []);
 
-  // Live updates: refetch the moment the server reports a booking change.
-  useRealtimeRefresh(() => {
-    fetchLiveOps(true, true);
-  });
-
   useEffect(() => {
     const controller = new AbortController();
     fetchLiveOps(false, false, controller.signal);
-
-    let intervalId: NodeJS.Timeout | null = null;
-    const startPolling = () => {
-      if (!intervalId) {
-        intervalId = setInterval(() => {
-          if (document.visibilityState === 'visible') {
-            fetchLiveOps(true, false);
-          }
-        }, 15000);
-      }
-    };
-    const stopPolling = () => {
-      if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        fetchLiveOps(true, false);
-        startPolling();
-      } else {
-        stopPolling();
-      }
-    };
-
-    startPolling();
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
     return () => {
       controller.abort();
-      stopPolling();
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [fetchLiveOps]);
 

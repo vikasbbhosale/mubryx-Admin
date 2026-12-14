@@ -45,15 +45,14 @@ class QueryClient {
     const entry = this.cache.get(key) as CacheEntry<T> | undefined;
 
     // 1. In-flight Request Deduplication:
-    // If an identical request is already active, return the existing Promise
+    // If an identical request is already active, reuse unless caller explicitly requested forceRefresh
     const existing = this.inFlight.get(key);
-    if (existing && !forceRefresh) {
-      if (signal) {
-        signal.addEventListener('abort', () => {
-          // Do not abort shared promise if other consumers are still waiting
-        });
+    if (existing) {
+      if (!forceRefresh) {
+        return existing.promise;
       }
-      return existing.promise;
+      existing.abortController.abort();
+      this.inFlight.delete(key);
     }
 
     // 2. Cache Hit & Fresh: return immediately
