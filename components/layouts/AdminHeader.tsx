@@ -21,6 +21,7 @@ import { CommandPalette } from '@/components/ui/CommandPalette';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { queryClient } from '@/lib/query-client';
 import { useRealtimeState } from '@/lib/realtime';
+import { redirectToAdminLoginOnce } from '@/lib/auth-redirect';
 
 interface AdminProfile {
   id?: string;
@@ -52,6 +53,10 @@ export default function AdminHeader() {
         'auth:me',
         async (signal) => {
           const res = await fetch('/api/auth/me', { signal });
+          if (res.status === 401) {
+            redirectToAdminLoginOnce('session_expired');
+            throw new Error('UNAUTHENTICATED');
+          }
           if (!res.ok) throw new Error('Failed to load profile');
           return res.json();
         },

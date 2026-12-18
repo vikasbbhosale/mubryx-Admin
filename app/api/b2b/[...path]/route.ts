@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { forwardToBackend } from '@/lib/api';
+import { clearAdminAuthCookies, forwardToBackend } from '@/lib/api';
 
 /**
  * Server-side gateway from the admin console to the backend's platform-admin
@@ -155,7 +155,7 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       : Array.isArray(json?.message)
         ? json.message.join(' ')
         : json?.message || json?.error?.message || `Request failed (${res.status}).`;
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         message,
         ...(json?.field ? { field: json.field } : {}),
@@ -164,6 +164,10 @@ async function handle(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       },
       { status: res.status, headers: noStore },
     );
+    if (res.status === 401) {
+      clearAdminAuthCookies(response);
+    }
+    return response;
   }
 
   const data = json && typeof json === 'object' && 'data' in json ? json.data : json;

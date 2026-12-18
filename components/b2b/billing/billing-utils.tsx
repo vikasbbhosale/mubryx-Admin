@@ -15,6 +15,7 @@ import {
   type BillingStage,
   type EntityBillingStatus,
 } from '@/lib/b2b-admin';
+import { redirectToAdminLoginOnce } from '@/lib/auth-redirect';
 
 export function formatInrFromPaise(paise: number | null | undefined): string {
   const value = typeof paise === 'number' && Number.isFinite(paise) ? paise / 100 : 0;
@@ -87,9 +88,7 @@ export async function downloadAdminInvoicePdf(invoiceId: string, invoiceNumber: 
   });
   if (!res.ok) {
     if (res.status === 401 && typeof window !== 'undefined') {
-      const login = new URL('/login', window.location.origin);
-      login.searchParams.set('from', window.location.pathname);
-      window.location.replace(login.href);
+      redirectToAdminLoginOnce('session_expired');
     }
     const err = await res.json().catch(() => null);
     throw new Error(err?.message || `Failed to download PDF (${res.status})`);

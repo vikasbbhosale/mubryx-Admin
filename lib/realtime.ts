@@ -14,6 +14,7 @@
  */
 import { io, Socket } from 'socket.io-client';
 import { useEffect, useRef, useState } from 'react';
+import { redirectToAdminLoginOnce } from './auth-redirect';
 
 export type AdminRealtimeState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline';
 export type AdminRealtimeEvent = { event: string; data: any };
@@ -32,8 +33,8 @@ function resolveSocketUrl(): string {
 async function fetchTicket(): Promise<string> {
   const res = await fetch('/api/realtime/ticket', { method: 'POST', cache: 'no-store' });
   if (res.status === 401) {
-    // Session ended — send the admin to login.
-    if (typeof window !== 'undefined') window.location.href = '/login';
+    // Session ended — send the admin to login once.
+    redirectToAdminLoginOnce('session_expired');
     throw new Error('UNAUTHENTICATED');
   }
   if (!res.ok) throw new Error(`Ticket request failed (${res.status})`);
