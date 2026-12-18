@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queryClient } from '@/lib/query-client';
+import { redirectToAdminLoginOnce } from '@/lib/auth-redirect';
 
 /**
  * Mubryx Business (B2B) data layer for the admin console.
@@ -1147,10 +1148,8 @@ async function request<T>(
   const json = await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401 && typeof window !== 'undefined') {
-      // Admin session ended: same behaviour as the rest of the console.
-      const login = new URL('/login', window.location.origin);
-      login.searchParams.set('from', window.location.pathname);
-      window.location.replace(login.href);
+      // Admin session ended: single-flight redirect so parallel 401s don't loop.
+      redirectToAdminLoginOnce('session_expired');
     }
     throw new AdminApiError(
       json?.message || `Request failed (${res.status}).`,

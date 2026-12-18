@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { forwardToBackend } from '@/lib/api';
+import { clearAdminAuthCookies, forwardToBackend } from '@/lib/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +39,11 @@ export async function GET(
     const errorData = await res.json().catch(() => ({
       message: `Failed to download B2B invoice PDF (${res.status})`,
     }));
-    return NextResponse.json(errorData, { status: res.status, headers: NO_STORE });
+    const response = NextResponse.json(errorData, { status: res.status, headers: NO_STORE });
+    if (res.status === 401) {
+      clearAdminAuthCookies(response);
+    }
+    return response;
   }
 
   const pdfBuffer = await res.arrayBuffer();

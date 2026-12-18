@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { forwardToBackend } from '@/lib/api';
+import { clearAdminAuthCookies, forwardToBackend } from '@/lib/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +15,11 @@ export async function GET(req: NextRequest) {
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return NextResponse.json(data, { status: res.status });
+      const response = NextResponse.json(data, { status: res.status });
+      if (res.status === 401) {
+        clearAdminAuthCookies(response);
+      }
+      return response;
     }
 
     const payload = data?.data || data || {};

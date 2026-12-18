@@ -1,12 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { forwardToBackend } from '@/lib/api';
+import { forwardToBackend, isSecureCookieRequest } from '@/lib/api';
+
+function buildClientContextHeaders(req: NextRequest): HeadersInit {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  const forwardedFor = req.headers.get('x-forwarded-for');
+  const realIp = req.headers.get('x-real-ip');
+  const userAgent = req.headers.get('user-agent');
+  if (forwardedFor) headers['x-forwarded-for'] = forwardedFor;
+  if (realIp) headers['x-real-ip'] = realIp;
+  if (userAgent) headers['user-agent'] = userAgent;
+  return headers;
+}
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const rawPhone = String(body?.phone || '').trim();
     const rawCode = String(body?.code || '').trim();
-    const rawPin = body?.adminPin ? String(body.adminPin).trim() : undefined;
+    const rawChallengeToken =
+      (typeof body?.challengeToken === 'string' ? body.challengeToken.trim() : '') ||
+      req.cookies.get('mubryx_admin_otp_challenge')?.value ||
+      '';
 
     // Validate phone number format strictly before any transformation
     if (!/^(\+?91[\-\s]?)?[6-9][\d\s\-]{8,12}\d$/.test(rawPhone)) {
@@ -19,22 +35,29 @@ export async function POST(req: NextRequest) {
     const digits = rawPhone.replace(/\D/g, '');
     const cleanPhone = digits.length > 10 ? digits.slice(-10) : digits;
 
-    // Validate OTP code (strictly 4-6 digits)
-    if (!/^\d{4,6}$/.test(rawCode)) {
+    // Validate 6-digit OTP code strictly
+    if (!/^\d{6}$/.test(rawCode)) {
       return NextResponse.json(
-        { message: 'Valid 4 to 6-digit OTP verification code is required.' },
+        { message: 'Valid 6-digit OTP verification code is required.' },
         { status: 400 },
       );
     }
-    const cleanCode = rawCode;
+
+    if (!rawChallengeToken) {
+      return NextResponse.json(
+        { message: 'Your verification session expired. Please request a new OTP.' },
+        { status: 401 },
+      );
+    }
 
     // Forward verification to authoritative Mubryx-Server
     const res = await forwardToBackend('/admin/auth/login', {
       method: 'POST',
+      headers: buildClientContextHeaders(req),
       body: JSON.stringify({
         phone: cleanPhone,
-        code: cleanCode,
-        adminPin: rawPin || undefined,
+        code: rawCode,
+        challengeToken: rawChallengeToken,
       }),
     });
 
@@ -42,7 +65,7 @@ export async function POST(req: NextRequest) {
     if (!contentType.includes('application/json')) {
       return NextResponse.json(
         { message: 'Invalid response from authentication server.' },
-        { status: 502 }
+        { status: 502 },
       );
     }
 
@@ -55,7 +78,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Support both direct payload and NestJS TransformInterceptor wrapped payload { success: true, data: { ... } }
+    // Support both direct payload and NestJS TransformInterceptor wrapped payload
     const payload = data?.data || data;
     const accessToken = payload?.accessToken;
     const refreshToken = payload?.refreshToken;
@@ -64,7 +87,7 @@ export async function POST(req: NextRequest) {
     if (!accessToken) {
       return NextResponse.json(
         { message: 'Authentication failed. Missing token in response.' },
-        { status: 502 }
+        { status: 502 },
       );
     }
 
@@ -75,24 +98,33 @@ export async function POST(req: NextRequest) {
       accessToken,
     });
 
+    const secureCookie = isSecureCookieRequest(req);
+
+    // Clear short-lived challenge cookie
+    response.cookies.set('mubryx_admin_otp_challenge', '', {
+      httpOnly: true,
+      secure: secureCookie,
+      sameSite: 'lax',
+      path: '/api/auth',
+      maxAge: 0,
+    });
+
     // Set secure HTTP-only session cookies
-    if (accessToken) {
-      response.cookies.set('mubryx_admin_token', accessToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 7, // 7 days
-      });
-    }
+    response.cookies.set('mubryx_admin_token', accessToken, {
+      httpOnly: true,
+      secure: secureCookie,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+    });
 
     if (refreshToken) {
       response.cookies.set('mubryx_admin_refresh', refreshToken, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
+        secure: secureCookie,
         sameSite: 'lax',
         path: '/',
-        maxAge: 60 * 60 * 24 * 30, // 30 days
+        maxAge: 60 * 60 * 24 * 30,
       });
     }
 

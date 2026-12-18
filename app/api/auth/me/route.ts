@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { forwardToBackend } from '@/lib/api';
+import { clearAdminAuthCookies, forwardToBackend } from '@/lib/api';
 
 export async function GET() {
   try {
@@ -9,7 +9,11 @@ export async function GET() {
 
     const data = await res.json().catch(() => ({}));
     const payload = data?.data || data;
-    return NextResponse.json(payload, { status: res.status });
+    const response = NextResponse.json(payload, { status: res.status });
+    if (res.status === 401) {
+      clearAdminAuthCookies(response);
+    }
+    return response;
   } catch (err: any) {
     return NextResponse.json(
       { message: err?.message || 'Failed to fetch administrator profile' },

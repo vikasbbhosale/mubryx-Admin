@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { forwardToBackend } from '@/lib/api';
+import { clearAdminAuthCookies, forwardToBackend } from '@/lib/api';
 
 /**
  * Exchanges the httpOnly admin session cookie for a short-lived (2 min)
@@ -11,10 +11,14 @@ export async function POST() {
     const res = await forwardToBackend('/realtime/ticket', { method: 'POST' });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return NextResponse.json(
+      const response = NextResponse.json(
         { message: body?.message || 'Unable to issue realtime ticket' },
         { status: res.status },
       );
+      if (res.status === 401) {
+        clearAdminAuthCookies(response);
+      }
+      return response;
     }
     const data = body?.data ?? body;
     return NextResponse.json(
