@@ -5,8 +5,8 @@
  * 1. Cache-First Stale-While-Revalidate (SWR) semantics.
  * 2. In-flight Request Deduplication across concurrent consumers.
  * 3. AbortController request lifecycle cancellation.
- * 4. Configurable Stale Times & Invalidation hooks.
- * 5. Tab Visibility / Idle State polling management.
+ * 4. Monotonic request-generation guards so stale responses never overwrite newer data.
+ * 5. Configurable Stale Times & Invalidation hooks.
  */
 
 type QueryFetcher<T> = (signal?: AbortSignal) => Promise<T>;
@@ -21,12 +21,20 @@ interface CacheEntry<T> {
 interface InFlightRequest<T> {
   promise: Promise<T>;
   abortController: AbortController;
+  generation: number;
 }
 
 class QueryClient {
   private cache = new Map<string, CacheEntry<any>>();
   private inFlight = new Map<string, InFlightRequest<any>>();
   private subscribers = new Map<string, Set<(data: any) => void>>();
+  private generations = new Map<string, number>();
+
+  private nextGeneration(key: string): number {
+    const next = (this.generations.get(key) ?? 0) + 1;
+    this.generations.set(key, next);
+    return next;
+  }
 
   /**
    * Retrieves data from cache or network, adhering to stale-while-revalidate.
@@ -35,7 +43,7 @@ class QueryClient {
     key: string,
     fetcher: QueryFetcher<T>,
     options: {
-      staleTime?: number; // ms before data is considered stale (default 30s)
+      staleTime?: number;
       forceRefresh?: boolean;
       signal?: AbortSignal;
     } = {},
@@ -44,8 +52,6 @@ class QueryClient {
     const now = Date.now();
     const entry = this.cache.get(key) as CacheEntry<T> | undefined;
 
-    // 1. In-flight Request Deduplication:
-    // If an identical request is already active, reuse unless caller explicitly requested forceRefresh
     const existing = this.inFlight.get(key);
     if (existing) {
       if (!forceRefresh) {
@@ -55,25 +61,21 @@ class QueryClient {
       this.inFlight.delete(key);
     }
 
-    // 2. Cache Hit & Fresh: return immediately
     const isFresh = entry && now - entry.timestamp < staleTime;
     if (isFresh && !forceRefresh) {
       return entry.data;
     }
 
-    // 3. Stale-While-Revalidate:
-    // If we have stale data, return it immediately and revalidate in background
     if (entry && !forceRefresh && !entry.isFetching) {
       this.revalidateInBackground(key, fetcher);
       return entry.data;
     }
 
-    // 4. Cache Miss or Force Refresh: Fetch network synchronously
     return this.executeFetch(key, fetcher, signal);
   }
 
   /**
-   * Executes fetch with network deduplication and AbortController.
+   * Executes fetch with network deduplication, AbortController, and generation guard.
    */
   private async executeFetch<T>(
     key: string,
@@ -81,8 +83,8 @@ class QueryClient {
     callerSignal?: AbortSignal,
   ): Promise<T> {
     const abortController = new AbortController();
+    const generation = this.nextGeneration(key);
 
-    // Link caller abort signal if provided
     if (callerSignal) {
       if (callerSignal.aborted) {
         abortController.abort();
@@ -94,21 +96,26 @@ class QueryClient {
     const promise = (async () => {
       try {
         const data = await fetcher(abortController.signal);
-        this.setCache(key, data);
+        // Only write to cache & notify subscribers if this is still the latest generation
+        if (this.generations.get(key) === generation && !abortController.signal.aborted) {
+          this.setCache(key, data);
+        }
         return data;
       } catch (err: any) {
         if (err?.name === 'AbortError') {
-          // If aborted, keep previous cache intact
           const prev = this.cache.get(key);
-          if (prev) return prev.data;
+          if (prev && this.generations.get(key) === generation) return prev.data;
         }
         throw err;
       } finally {
-        this.inFlight.delete(key);
+        const current = this.inFlight.get(key);
+        if (current && current.generation === generation) {
+          this.inFlight.delete(key);
+        }
       }
     })();
 
-    this.inFlight.set(key, { promise, abortController });
+    this.inFlight.set(key, { promise, abortController, generation });
     return promise;
   }
 
@@ -124,8 +131,8 @@ class QueryClient {
     }
 
     try {
-      const data = await this.executeFetch(key, fetcher);
-      this.notifySubscribers(key, data);
+      await this.executeFetch(key, fetcher);
+      // Note: executeFetch already calls setCache -> notifySubscribers when generation matches
     } catch {
       // Background failure leaves existing cache entry intact
     } finally {
@@ -135,9 +142,6 @@ class QueryClient {
     }
   }
 
-  /**
-   * Sets cache entry and updates subscribers.
-   */
   setCache<T>(key: string, data: T) {
     this.cache.set(key, {
       data,
@@ -148,17 +152,12 @@ class QueryClient {
     this.notifySubscribers(key, data);
   }
 
-  /**
-   * Synchronously reads current cached value if available.
-   */
   getQueryData<T>(key: string): T | undefined {
     return this.cache.get(key)?.data;
   }
 
-  /**
-   * Manually invalidates a cache key, forcing next fetch to go to network.
-   */
   invalidateQuery(key: string) {
+    this.nextGeneration(key);
     this.cache.delete(key);
     const existing = this.inFlight.get(key);
     if (existing) {
@@ -167,26 +166,22 @@ class QueryClient {
     }
   }
 
-  /**
-   * Invalidate all queries matching a prefix.
-   */
   invalidateQueriesByPrefix(prefix: string) {
     for (const key of Array.from(this.cache.keys())) {
       if (key.startsWith(prefix)) {
+        this.nextGeneration(key);
         this.cache.delete(key);
       }
     }
     for (const [key, req] of Array.from(this.inFlight.entries())) {
       if (key.startsWith(prefix)) {
+        this.nextGeneration(key);
         req.abortController.abort();
         this.inFlight.delete(key);
       }
     }
   }
 
-  /**
-   * Subscribes component to cache updates for key.
-   */
   subscribe<T>(key: string, callback: (data: T) => void): () => void {
     if (!this.subscribers.has(key)) {
       this.subscribers.set(key, new Set());
@@ -210,5 +205,4 @@ class QueryClient {
   }
 }
 
-// Global Singleton QueryClient for mubryx-admin
 export const queryClient = new QueryClient();
