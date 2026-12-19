@@ -58,7 +58,19 @@ export async function POST(req: NextRequest) {
     const expiresIn = Number(payload?.expiresIn) || 300;
     const resendAvailableIn = Number(payload?.resendAvailableIn) || 45;
     const challengeToken =
-      typeof payload?.challengeToken === 'string' ? payload.challengeToken : undefined;
+      typeof payload?.challengeToken === 'string' && payload.challengeToken.trim()
+        ? payload.challengeToken.trim()
+        : undefined;
+
+    if (!challengeToken) {
+      return NextResponse.json(
+        {
+          message:
+            'Authentication server did not issue a verification challenge. Ensure the backend deployment is up to date.',
+        },
+        { status: 502 },
+      );
+    }
 
     const response = NextResponse.json({
       success: true,
