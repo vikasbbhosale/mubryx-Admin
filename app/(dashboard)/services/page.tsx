@@ -1,18 +1,9 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Edit3,
-  Loader2,
-  PauseCircle,
-  PlayCircle,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, X } from 'lucide-react';
 import { useServiceCatalogue } from './hooks/useServiceCatalogue';
 import { useServiceEditor } from './hooks/useServiceEditor';
-import { ServiceCatalogueHeader } from './components/ServiceCatalogueHeader';
 import { CategoryNavigation } from './components/CategoryNavigation';
 import { ServiceFilters } from './components/ServiceFilters';
 import { ServiceTable } from './components/ServiceTable';
@@ -117,7 +108,7 @@ function ServicesWorkspace() {
       await catalogue.invalidateAndReload();
       setToast({
         type: 'success',
-        message: `Category "${cat.name}" is now ${nextActive ? 'active' : 'paused'}.`,
+        message: `Category "${cat.name}" is now ${nextActive ? 'live' : 'paused'}.`,
       });
     } catch (err: unknown) {
       setToast({
@@ -130,73 +121,10 @@ function ServicesWorkspace() {
   };
 
   return (
-    <div className="space-y-4 pb-12">
-      <ServiceCatalogueHeader
-        summary={catalogue.summary}
-        totalFiltered={catalogue.total}
-        activeCategoryName={
-          catalogue.activeSubCategory
-            ? `${catalogue.activeCategory?.name || ''} / ${catalogue.activeSubCategory.name}`
-            : catalogue.activeCategory?.name
-        }
-        refreshing={catalogue.refreshing}
-        onRefresh={() => void catalogue.reload()}
-        onCreateService={handleOpenCreate}
-        onManageCategories={() =>
-          setCategoryModal(
-            catalogue.activeCategory
-              ? { kind: 'category', mode: 'edit', item: catalogue.activeCategory }
-              : { kind: 'category', mode: 'create' },
-          )
-        }
-      />
-
-      {toast && (
-        <div
-          role="status"
-          className={`p-3 rounded-xl border flex items-center justify-between text-xs ${
-            toast.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {toast.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-            )}
-            <span className="font-medium">{toast.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            aria-label="Dismiss message"
-            className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {catalogue.error && (
-        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 flex items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{catalogue.error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void catalogue.reload()}
-            className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* Main split workspace */}
-      <div className="flex flex-col lg:flex-row gap-4 items-start">
+    /* Fixed viewport split-pane shell on desktop: only inner panel lists scroll */
+    <div className="flex flex-col lg:h-[calc(100vh-6.5rem-2px)] lg:overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3.5 overflow-hidden">
+        {/* Left fixed panel: Catalog Tree (Subcategory Groups vs Direct Categories) */}
         <CategoryNavigation
           categories={catalogue.categories}
           subCategories={catalogue.subCategories}
@@ -220,73 +148,59 @@ function ServicesWorkspace() {
           }
         />
 
-        <div className="flex-1 min-w-0 w-full space-y-3">
-          {/* Active category banner (fully dynamic, zero hardcoded categories) */}
-          {catalogue.activeCategory && (
-            <div
-              className={`px-4 py-2.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
-                catalogue.activeCategory.isActive
-                  ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                  : 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60'
-              }`}
-            >
-              <div className="min-w-0">
-                <span className="font-bold text-slate-900 dark:text-white">
-                  {catalogue.activeCategory.name}
-                </span>
-                <span className="ml-2 text-[11px] text-slate-500 dark:text-slate-400">
-                  {catalogue.activeCategory.isActive
-                    ? `${catalogue.activeCategory._count?.Service ?? 0} services · ${catalogue.activeCategory._count?.subCategories ?? 0} subcategories`
-                    : 'Paused — all nested services are hidden from new customer bookings.'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCategoryModal({
-                      kind: 'category',
-                      mode: 'edit',
-                      item: catalogue.activeCategory!,
-                    })
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
-                >
-                  <Edit3 className="w-3 h-3" />
-                  <span>Edit Category</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={togglingCatId === catalogue.activeCategory.id}
-                  onClick={() => void handleToggleActiveCategory()}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-50 ${
-                    catalogue.activeCategory.isActive
-                      ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                  }`}
-                >
-                  {togglingCatId === catalogue.activeCategory.id ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : catalogue.activeCategory.isActive ? (
-                    <PauseCircle className="w-3 h-3" />
-                  ) : (
-                    <PlayCircle className="w-3 h-3" />
-                  )}
-                  <span>{catalogue.activeCategory.isActive ? 'Pause' : 'Resume'}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
+        {/* Right fixed panel: Unified Toolbar + Scrollable Services List + Pinned Pagination */}
+        <section
+          aria-label="Services list"
+          className="flex-1 min-w-0 min-h-[520px] lg:min-h-0 h-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col overflow-hidden"
+        >
           <ServiceFilters
             filters={catalogue.filters}
             searchInput={catalogue.searchInput}
+            totalFiltered={catalogue.total}
+            activeCategory={catalogue.activeCategory}
+            activeSubCategory={catalogue.activeSubCategory}
+            refreshing={catalogue.refreshing}
+            togglingCatId={togglingCatId}
             onSearchChange={catalogue.setSearchInput}
             onFilterChange={catalogue.updateFilters}
             onClearFilters={catalogue.clearFilters}
+            onRefresh={() => void catalogue.reload()}
+            onCreateService={handleOpenCreate}
+            onManageCategories={() =>
+              setCategoryModal(
+                catalogue.activeCategory
+                  ? { kind: 'category', mode: 'edit', item: catalogue.activeCategory }
+                  : { kind: 'category', mode: 'create' },
+              )
+            }
+            onEditActiveCategory={() => {
+              if (!catalogue.activeCategory) return;
+              setCategoryModal({
+                kind: 'category',
+                mode: 'edit',
+                item: catalogue.activeCategory,
+              });
+            }}
+            onToggleActiveCategory={() => void handleToggleActiveCategory()}
             categories={catalogue.categories}
             subCategories={catalogue.subCategories}
           />
+
+          {catalogue.error && (
+            <div className="shrink-0 mx-3.5 mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 flex items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span className="truncate">{catalogue.error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void catalogue.reload()}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           <ServiceTable
             items={catalogue.services}
@@ -316,8 +230,35 @@ function ServicesWorkspace() {
             onPageChange={(nextPage) => catalogue.updateFilters({ page: nextPage })}
             onClearFilters={catalogue.clearFilters}
           />
-        </div>
+        </section>
       </div>
+
+      {/* Floating toast so panel heights never shift */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-50 max-w-sm px-3.5 py-2.5 rounded-xl border shadow-lg backdrop-blur-sm flex items-center gap-2.5 text-xs ${
+            toast.type === 'success'
+              ? 'bg-emerald-50/95 dark:bg-emerald-950/95 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+              : 'bg-rose-50/95 dark:bg-rose-950/95 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+          }`}
+        >
+          {toast.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          )}
+          <span className="font-medium leading-snug">{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss message"
+            className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <ServiceEditor
         isOpen={editor.isOpen}
@@ -360,7 +301,7 @@ export default function ServicesPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-16 flex items-center justify-center gap-2 text-xs text-slate-500">
+        <div className="h-[calc(100vh-8rem)] flex items-center justify-center gap-2 text-xs text-slate-500">
           <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
           <span>Loading Services workspace…</span>
         </div>
