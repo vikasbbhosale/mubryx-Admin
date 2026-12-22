@@ -10,9 +10,11 @@ import {
   FileCheck2,
   FileSpreadsheet,
   FileWarning,
+  History,
   IndianRupee,
   Loader2,
   MapPin,
+  PencilLine,
   Receipt,
   RefreshCw,
   Search,
@@ -37,11 +39,14 @@ import {
   formatDate,
 } from '@/components/b2b/ui';
 import {
+  NewFaultBadge,
+  WarrantyBadge,
   WorkOrderStatusBadge,
   ago,
   useNow,
 } from '@/components/b2b/service-requests/shared';
 import { WorkOrderDrawer } from '@/components/b2b/service-requests/WorkOrderDrawer';
+import { WarrantyAuditDrawer } from '@/components/b2b/service-requests/WarrantyAuditDrawer';
 import {
   BillingStageBadge,
   EntityBillingStatusBadge,
@@ -49,9 +54,10 @@ import {
   formatInrFromPaise,
 } from './billing-utils';
 import { BillIssueModal } from './BillIssueModal';
+import { BillReissueModal } from './BillReissueModal';
 import { InvoiceDetailDrawer } from './InvoiceDetailDrawer';
 
-type StageTab = 'ALL' | 'BILL_PENDING' | 'IN_PROGRESS' | 'ISSUED';
+type StageTab = 'ALL' | 'BILL_PENDING' | 'DISPUTED' | 'IN_PROGRESS' | 'ISSUED';
 
 export function B2bBillingConsole() {
   const now = useNow(30_000);
@@ -61,6 +67,7 @@ export function B2bBillingConsole() {
   const initialStageParam = (searchParams.get('stage') || '').toUpperCase();
   const initialStage: StageTab =
     initialStageParam === 'BILL_PENDING' ||
+    initialStageParam === 'DISPUTED' ||
     initialStageParam === 'IN_PROGRESS' ||
     initialStageParam === 'ISSUED'
       ? initialStageParam
@@ -75,8 +82,10 @@ export function B2bBillingConsole() {
   const [debouncedQueueSearch, setDebouncedQueueSearch] = useState('');
 
   const [issueWorkOrderId, setIssueWorkOrderId] = useState<string | null>(initialWorkOrder);
+  const [reissueInvoiceId, setReissueInvoiceId] = useState<string | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [inspectWorkOrderId, setInspectWorkOrderId] = useState<string | null>(null);
+  const [auditWorkOrderId, setAuditWorkOrderId] = useState<string | null>(null);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
 
@@ -136,6 +145,8 @@ export function B2bBillingConsole() {
   const summary = overviewQuery.data?.summary ?? {
     inProgress: 0,
     billPending: 0,
+    disputed: 0,
+    accepted: 0,
     issued: 0,
     totalBilledPaise: 0,
     settledPaise: 0,
@@ -492,6 +503,7 @@ export function B2bBillingConsole() {
                     [
                       { key: 'ALL', label: 'All Stages' },
                       { key: 'BILL_PENDING', label: `Bill Pending (${summary.billPending})` },
+                      { key: 'DISPUTED', label: `Needs Revision (${summary.disputed ?? 0})` },
                       { key: 'IN_PROGRESS', label: `In Progress (${summary.inProgress})` },
                       { key: 'ISSUED', label: `Issued Bills (${summary.issued})` },
                     ] as const
@@ -502,8 +514,12 @@ export function B2bBillingConsole() {
                       onClick={() => setStageTab(t.key)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                         stageTab === t.key
-                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          ? t.key === 'DISPUTED'
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
+                          : t.key === 'DISPUTED' && (summary.disputed ?? 0) > 0
+                            ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-500/40 hover:bg-rose-100'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       {t.label}
@@ -555,20 +571,31 @@ export function B2bBillingConsole() {
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {list.items.map((row) => {
-                        const isPendingBill = row.billingStage === 'BILL_PENDING';
+                        const isWarrantyCovered =
+                          row.billingStage === 'WARRANTY_COVERED';
+                        const isPendingBill =
+                          row.billingStage === 'BILL_PENDING' && !row.isWarrantyReopen;
+                        const isDisputed = row.billingStage === 'DISPUTED' && row.invoice;
                         const isIssued = row.billingStage === 'ISSUED' && row.invoice;
                         return (
                           <tr
                             key={row.id}
                             className={`transition-colors ${
-                              isPendingBill
-                                ? 'bg-amber-50/35 dark:bg-amber-500/5 hover:bg-amber-50/70 dark:hover:bg-amber-500/10'
-                                : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                              isDisputed
+                                ? 'bg-rose-50/45 dark:bg-rose-500/8 hover:bg-rose-50/80 dark:hover:bg-rose-500/12'
+                                : isPendingBill
+                                  ? 'bg-amber-50/35 dark:bg-amber-500/5 hover:bg-amber-50/70 dark:hover:bg-amber-500/10'
+                                  : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
                             }`}
                           >
                             <td className="px-3 py-3 align-top whitespace-nowrap">
-                              <div className="font-mono font-bold text-slate-900 dark:text-white">
-                                {row.invoice ? row.invoice.invoiceNumber : row.requestNumber}
+                              <div className="font-mono font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                <span>{row.invoice ? row.invoice.invoiceNumber : row.requestNumber}</span>
+                                {row.invoice && (row.invoice.revisionNumber ?? 1) > 1 && (
+                                  <span className="px-1 py-0.5 rounded bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[9.5px] font-bold">
+                                    Rev {row.invoice.revisionNumber}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[10.5px] text-slate-500 mt-0.5">
                                 {row.invoice
@@ -598,9 +625,13 @@ export function B2bBillingConsole() {
                             </td>
 
                             <td className="px-3 py-3 align-top">
-                              <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                              <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
                                 <Wrench className="w-3 h-3 text-slate-400 flex-shrink-0" />
                                 <span>{row.serviceTitle}</span>
+                                {row.isWarrantyReopen && (
+                                  <WarrantyBadge reopenCount={row.reopenCount} freeLabel />
+                                )}
+                                {row.resolution === 'NEW_FAULT_NOT_COVERED' && <NewFaultBadge />}
                               </div>
                               <div className="text-[10.5px] text-slate-500 mt-0.5">
                                 {row.technicianName
@@ -629,6 +660,19 @@ export function B2bBillingConsole() {
                                     Base {formatInrFromPaise(row.invoice.subtotalPaise)} + GST
                                   </div>
                                 </div>
+                              ) : row.isWarrantyReopen ? (
+                                <div>
+                                  <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                                    Free Warranty
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">
+                                    {row.rootInvoice
+                                      ? `Under ${row.rootInvoice.invoiceNumber}`
+                                      : row.reopenedFromRequestNumber
+                                        ? `Same bill as ${row.reopenedFromRequestNumber}`
+                                        : 'Original bill covers'}
+                                  </div>
+                                </div>
                               ) : (
                                 <div>
                                   <div className="font-semibold text-slate-700 dark:text-slate-200">
@@ -648,6 +692,14 @@ export function B2bBillingConsole() {
                                   invoiceStatus={row.invoice?.status}
                                 />
                               </div>
+                              {isDisputed && row.invoice?.rejectionReason && (
+                                <div
+                                  className="text-[10.5px] text-rose-700 dark:text-rose-300 font-medium max-w-[200px] truncate"
+                                  title={row.invoice.rejectionReason}
+                                >
+                                  &ldquo;{row.invoice.rejectionReason}&rdquo;
+                                </div>
+                              )}
                               {row.billingStage === 'IN_PROGRESS' && (
                                 <div>
                                   <WorkOrderStatusBadge status={row.workOrderStatus} />
@@ -657,6 +709,15 @@ export function B2bBillingConsole() {
 
                             <td className="px-3 py-3 align-top text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-1.5">
+                                {row.isWarrantyReopen && (
+                                  <Button
+                                    variant="ghost"
+                                    icon={<History className="w-3.5 h-3.5 text-emerald-600" />}
+                                    onClick={() => setAuditWorkOrderId(row.id)}
+                                  >
+                                    Audit
+                                  </Button>
+                                )}
                                 {isPendingBill ? (
                                   <Button
                                     variant="primary"
@@ -665,6 +726,40 @@ export function B2bBillingConsole() {
                                   >
                                     Verify &amp; Issue Bill
                                   </Button>
+                                ) : isWarrantyCovered ? (
+                                  row.rootInvoice ? (
+                                    <Button
+                                      variant="secondary"
+                                      icon={<ExternalLink className="w-3.5 h-3.5" />}
+                                      onClick={() => setViewInvoiceId(row.rootInvoice!.id)}
+                                    >
+                                      Original Bill
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      variant="secondary"
+                                      onClick={() => setInspectWorkOrderId(row.id)}
+                                    >
+                                      Inspect Job
+                                    </Button>
+                                  )
+                                ) : isDisputed ? (
+                                  <>
+                                    <Button
+                                      variant="primary"
+                                      icon={<PencilLine className="w-3.5 h-3.5" />}
+                                      onClick={() => setReissueInvoiceId(row.invoice!.id)}
+                                    >
+                                      Edit &amp; Reissue
+                                    </Button>
+                                    <Button
+                                      variant="secondary"
+                                      icon={<ExternalLink className="w-3.5 h-3.5" />}
+                                      onClick={() => setViewInvoiceId(row.invoice!.id)}
+                                    >
+                                      View
+                                    </Button>
+                                  </>
                                 ) : isIssued ? (
                                   <>
                                     <Button
@@ -745,6 +840,22 @@ export function B2bBillingConsole() {
           onUpdated={() => {
             handleRefreshAll();
           }}
+          onReissue={(invId) => {
+            setViewInvoiceId(null);
+            setReissueInvoiceId(invId);
+          }}
+        />
+      )}
+
+      {/* Edit & Reissue Rejected Invoice Modal */}
+      {reissueInvoiceId && (
+        <BillReissueModal
+          key={reissueInvoiceId}
+          invoiceId={reissueInvoiceId}
+          onClose={() => setReissueInvoiceId(null)}
+          onReissued={() => {
+            handleRefreshAll();
+          }}
         />
       )}
 
@@ -756,6 +867,15 @@ export function B2bBillingConsole() {
           onChanged={() => {
             handleRefreshAll();
           }}
+          onSelectWorkOrder={(nextId) => setInspectWorkOrderId(nextId)}
+        />
+      )}
+
+      {auditWorkOrderId && (
+        <WarrantyAuditDrawer
+          workOrderId={auditWorkOrderId}
+          onClose={() => setAuditWorkOrderId(null)}
+          onOpenWorkOrder={(nextId) => setInspectWorkOrderId(nextId)}
         />
       )}
     </div>

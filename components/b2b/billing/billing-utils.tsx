@@ -109,6 +109,11 @@ export async function downloadAdminInvoicePdf(invoiceId: string, invoiceNumber: 
 
 export function EntityBillingStatusBadge({ status }: { status: EntityBillingStatus }) {
   const cfg = {
+    DISPUTED: {
+      label: 'Needs Revision',
+      cls: 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/40',
+      icon: <FileWarning className="w-3 h-3" />,
+    },
     BILL_PENDING: {
       label: 'Bill Pending',
       cls: 'bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/35',
@@ -148,6 +153,14 @@ export function BillingStageBadge({
   stage: BillingStage;
   invoiceStatus?: B2bInvoiceStatus | null;
 }) {
+  if (stage === 'DISPUTED' || invoiceStatus === 'DISPUTED') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/40 whitespace-nowrap">
+        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" aria-hidden />
+        Needs Revision
+      </span>
+    );
+  }
   if (stage === 'ISSUED') {
     if (invoiceStatus === 'CANCELLED') {
       return (
@@ -164,10 +177,26 @@ export function BillingStageBadge({
         </span>
       );
     }
+    if (invoiceStatus === 'ACCEPTED') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35 whitespace-nowrap">
+          <CheckCircle2 className="w-3 h-3" />
+          Accepted · Locked
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold bg-blue-500/12 text-blue-800 dark:text-blue-300 border-blue-500/30 whitespace-nowrap">
         <FileCheck2 className="w-3 h-3" />
-        Issued
+        Awaiting Owner
+      </span>
+    );
+  }
+  if (stage === 'WARRANTY_COVERED') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border-emerald-500/35 whitespace-nowrap">
+        <CheckCircle2 className="w-3 h-3" />
+        Covered · Original Bill
       </span>
     );
   }
@@ -197,8 +226,16 @@ export function BillingStageBadge({
 export function InvoiceStatusBadge({ status }: { status: B2bInvoiceStatus }) {
   const cfg = {
     ISSUED: {
-      label: 'Issued · Unpaid',
+      label: 'Awaiting Owner Review',
       cls: 'bg-blue-500/12 text-blue-800 dark:text-blue-300 border-blue-500/30',
+    },
+    ACCEPTED: {
+      label: 'Accepted · Locked',
+      cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35',
+    },
+    DISPUTED: {
+      label: 'Rejected · Needs Revision',
+      cls: 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/40',
     },
     SETTLED: {
       label: 'Paid / Settled',

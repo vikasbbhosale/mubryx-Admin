@@ -8,6 +8,7 @@ const VIEW: WorkspaceView = {
     'Requests raised by business members, by business and branch. Open one to review photos, act on it or add a note.',
   tabs: [
     { value: 'OPEN', label: 'Open', statuses: 'OPEN' },
+    { value: 'WARRANTY', label: 'Warranty reopens', statuses: 'ALL', warranty: true },
     { value: 'PENDING_ASSIGNMENT', label: 'Waiting for technician', statuses: 'PENDING_ASSIGNMENT' },
     { value: 'ON_HOLD', label: 'On hold', statuses: 'ON_HOLD' },
     { value: 'CANCELLED', label: 'Cancelled', statuses: 'CANCELLED' },

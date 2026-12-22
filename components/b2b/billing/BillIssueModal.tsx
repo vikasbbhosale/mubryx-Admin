@@ -87,7 +87,7 @@ export function BillIssueModal({
   const query = useAdminQuery<BillingPrepareResponse>(
     workOrderId ? b2bKeys.billingPrepare(workOrderId) : null,
     (signal) => b2bAdminApi.prepareWorkOrderBill(workOrderId!, signal),
-    { staleTime: 5_000 },
+    { staleTime: 0 },
   );
 
   const [issuedInvoice, setIssuedInvoice] = useState<B2bAdminInvoice | null>(null);
@@ -107,9 +107,11 @@ export function BillIssueModal({
       title={
         activeIssued
           ? `Tax Invoice ${activeIssued.invoiceNumber} Issued`
-          : wo
-            ? `Verify & Issue Bill · ${wo.requestNumber}`
-            : 'Prepare B2B Tax Invoice'
+          : wo?.isWarrantyReopen
+            ? `Warranty Revisit · ${wo.requestNumber}`
+            : wo
+              ? `Verify & Issue Bill · ${wo.requestNumber}`
+              : 'Prepare B2B Tax Invoice'
       }
       description={
         wo
@@ -129,6 +131,38 @@ export function BillIssueModal({
         </div>
       ) : activeIssued ? (
         <IssuedConfirmationView invoice={activeIssued} onClose={onClose} />
+      ) : query.data?.workOrder.isWarrantyReopen ? (
+        <div className="p-6 space-y-4">
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-500/10 p-5 space-y-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-emerald-900 dark:text-emerald-200">
+              <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              Covered Under Original Bill — No Separate Invoice Required
+            </div>
+            <p className="text-xs text-emerald-800/90 dark:text-emerald-200/85 leading-relaxed">
+              <strong>{query.data.workOrder.requestNumber}</strong> is a 30-day free warranty
+              revisit
+              {query.data.workOrder.reopenedFromRequestNumber
+                ? ` linked to ${query.data.workOrder.reopenedFromRequestNumber}`
+                : ''}
+              . All warranty work runs under the original service bill — no separate invoice is
+              generated or issued.
+            </p>
+            {query.data.rootInvoice && (
+              <p className="text-xs text-emerald-900 dark:text-emerald-100">
+                Original Invoice:{' '}
+                <span className="font-mono font-bold">
+                  {query.data.rootInvoice.invoiceNumber}
+                </span>{' '}
+                ({formatInrFromPaise(query.data.rootInvoice.totalPaise)})
+              </p>
+            )}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="primary" onClick={onClose}>
+              Done
+            </Button>
+          </div>
+        </div>
       ) : query.data && workOrderId ? (
         <BillEditorBody
           key={query.data.workOrder.id}
@@ -360,9 +394,11 @@ function BillEditorBody({
     setLines((prev) => prev.filter((row) => row.uid !== uid));
   };
 
-  const handleResetServicePrice = () => {
-    const catPrice = initialData.serviceCatalog?.effectivePricePaise ?? 0;
-    const catTitle = wo.serviceTitle ?? 'Service Charge';
+  const handleResetServicePrice = (freeWarranty = false) => {
+    const catPrice = freeWarranty ? 0 : (initialData.serviceCatalog?.effectivePricePaise ?? 0);
+    const catTitle = freeWarranty
+      ? `${wo.serviceTitle} (Free Warranty Revisit)`
+      : (wo.serviceTitle ?? 'Service Charge');
     setLines((prev) => {
       const idx = prev.findIndex((l) => l.lineType === 'SERVICE');
       if (idx === -1) {
@@ -376,7 +412,7 @@ function BillEditorBody({
             hsnSacCode: '998719',
             quantity: '1',
             unit: 'service',
-            unitRupees: formatPaiseAsRupeeInput(catPrice),
+            unitRupees: catPrice > 0 ? formatPaiseAsRupeeInput(catPrice) : '0',
             partStatus: null,
           },
           ...prev,
@@ -386,7 +422,7 @@ function BillEditorBody({
         i === idx
           ? {
               ...l,
-              unitRupees: formatPaiseAsRupeeInput(catPrice),
+              unitRupees: catPrice > 0 ? formatPaiseAsRupeeInput(catPrice) : '0',
               description: catTitle,
               quantity: '1',
               unit: 'service',
@@ -725,29 +761,69 @@ function BillEditorBody({
           </Notice>
         )}
 
-        {/* Service catalog reference banner */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 px-3 py-2">
-          <div className="flex items-center gap-2 text-xs text-blue-900 dark:text-blue-200">
-            <Wrench className="w-3.5 h-3.5 flex-shrink-0 text-blue-600" />
-            <span>
-              Catalog Service Rate:{' '}
-              <strong>
-                {formatInrFromPaise(initialData.serviceCatalog?.effectivePricePaise ?? 0)}
-              </strong>
-              <span className="text-[11px] text-blue-700/80 dark:text-blue-300/80 ml-1">
-                (All charges below can be manually edited)
-              </span>
-            </span>
+        {/* Warranty Revisit explanation banner (why service defaults to ₹0.00) */}
+        {wo.isWarrantyReopen && (
+          <div className="rounded-lg border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
+            <div className="flex items-center gap-1.5 font-bold">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+              30-Day Free Warranty Revisit
+              {wo.reopenedFromRequestNumber ? ` (linked to ${wo.reopenedFromRequestNumber})` : ''}
+            </div>
+            <p className="text-[11px] text-emerald-800/90 dark:text-emerald-200/85 leading-relaxed">
+              Service fee is auto-set to <strong>₹0.00</strong> because this request was reopened
+              under free warranty{wo.reopenReason ? ` — "${wo.reopenReason}"` : ''}. Add any new
+              spare parts below, or click <strong>Apply Catalog Rate</strong> if this visit should
+              be billed at full price.
+            </p>
           </div>
-          <Button
-            variant="ghost"
-            icon={<RotateCcw className="w-3 h-3" />}
-            onClick={handleResetServicePrice}
-            className="text-[11px] px-2 py-1"
-          >
-            Reset Service Price
-          </Button>
-        </div>
+        )}
+
+        {/* Service catalog reference banner */}
+        {(() => {
+          const catalogPaise = initialData.serviceCatalog?.effectivePricePaise ?? 0;
+          const firstSvcLine = lines.find((l) => l.lineType === 'SERVICE');
+          const currentSvcPaise = firstSvcLine ? parseRupeesToPaise(firstSvcLine.unitRupees) : 0;
+          const canApplyCatalog = catalogPaise > 0 && currentSvcPaise !== catalogPaise;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 px-3 py-2">
+              <div className="flex items-center gap-2 text-xs text-blue-900 dark:text-blue-200">
+                <Wrench className="w-3.5 h-3.5 flex-shrink-0 text-blue-600" />
+                <span>
+                  Catalog Service Rate: <strong>{formatInrFromPaise(catalogPaise)}</strong>
+                  <span className="text-[11px] text-blue-700/80 dark:text-blue-300/80 ml-1">
+                    {wo.isWarrantyReopen && currentSvcPaise === 0
+                      ? '(Auto-set to ₹0.00 for warranty)'
+                      : '(All charges below can be manually edited)'}
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {wo.isWarrantyReopen && currentSvcPaise > 0 && (
+                  <Button
+                    variant="ghost"
+                    icon={<ShieldCheck className="w-3 h-3 text-emerald-600" />}
+                    onClick={() => handleResetServicePrice(true)}
+                    className="text-[11px] px-2 py-1"
+                  >
+                    Set Free (₹0)
+                  </Button>
+                )}
+                {canApplyCatalog && (
+                  <Button
+                    variant="secondary"
+                    icon={<RotateCcw className="w-3 h-3" />}
+                    onClick={() => handleResetServicePrice(false)}
+                    className="text-[11px] px-2 py-1"
+                  >
+                    {currentSvcPaise === 0
+                      ? `Apply Catalog Rate (${formatInrFromPaise(catalogPaise)})`
+                      : `Reset to ${formatInrFromPaise(catalogPaise)}`}
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Editable Line Items Table */}
         <div className="space-y-2">

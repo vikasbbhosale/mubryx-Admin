@@ -53,9 +53,10 @@ const ROUTES: Array<{ method: string; pattern: RegExp; query?: string[] }> = [
   {
     method: 'GET',
     pattern: /^work-orders$/,
-    query: ['organizationId', 'branchId', 'status', 'search', 'cursor', 'limit'],
+    query: ['organizationId', 'branchId', 'status', 'warranty', 'search', 'cursor', 'limit'],
   },
   { method: 'GET', pattern: new RegExp(`^work-orders/${ID}$`) },
+  { method: 'GET', pattern: new RegExp(`^work-orders/${ID}/previous-audit$`) },
   { method: 'GET', pattern: new RegExp(`^work-orders/${ID}/candidates$`) },
   { method: 'POST', pattern: new RegExp(`^work-orders/${ID}/parts/${ID}/decision$`) },
   { method: 'POST', pattern: new RegExp(`^work-orders/${ID}/(hold|resume|cancel|urgency|notes|assign)$`) },
@@ -71,6 +72,7 @@ const ROUTES: Array<{ method: string; pattern: RegExp; query?: string[] }> = [
   { method: 'POST', pattern: new RegExp(`^billing/work-orders/${ID}/issue$`) },
   { method: 'GET', pattern: new RegExp(`^billing/invoices/${ID}$`) },
   { method: 'POST', pattern: new RegExp(`^billing/invoices/${ID}/settle$`) },
+  { method: 'POST', pattern: new RegExp(`^billing/invoices/${ID}/reissue$`) },
   // Job-Based Technician Attendance (daily register, bulk mark, analytics, stats).
   {
     method: 'GET',

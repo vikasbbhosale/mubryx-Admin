@@ -230,6 +230,13 @@ export interface OnboardResult {
   organization: OrganizationSummary;
   /** Present once, only when activation was required. Never stored. */
   activationToken?: string;
+  /** Delivery status of the automatic onboarding welcome email sent to the owner. */
+  welcomeEmail?: {
+    sent: boolean;
+    status: 'ACCEPTED' | 'SKIPPED' | 'FAILED';
+    to: string;
+    error?: string;
+  };
 }
 
 
@@ -321,6 +328,17 @@ export interface WorkOrderRow {
   notes?: string;
   status: WorkOrderStatus;
   version: number;
+  resolution?: string | null;
+  isWarrantyReopen?: boolean;
+  warranty?: WarrantyMeta;
+  chainVisitCount?: number;
+  reopenedFromRequestNumber?: string | null;
+  transferHistory?: Array<{
+    id: string;
+    technicianName: string;
+    reason: string;
+    createdAt: string;
+  }>;
   holdReasonSummary?: string;
   cancelReason?: string;
   cancelledAt?: string;
@@ -328,6 +346,110 @@ export interface WorkOrderRow {
   createdAt: string;
   updatedAt: string;
   organization: { id: string; displayName: string; internalCode: string };
+}
+
+export interface WarrantyMeta {
+  isWarrantyReopen: boolean;
+  reopenedFromId: string | null;
+  warrantyRootId: string | null;
+  reopenCount: number;
+  reopenReason: string | null;
+  previousTechnicianId: string | null;
+  previousTechnicianName: string | null;
+  warrantyExpiresAt: string | null;
+  warrantyDaysLeft: number | null;
+  warrantyExpired: boolean;
+  canReopen: boolean;
+  activeReopenId: string | null;
+  activeReopenRequestNumber: string | null;
+}
+
+export interface WarrantyAuditVisit {
+  visitNumber: number;
+  id: string;
+  requestNumber: string;
+  status: WorkOrderStatus;
+  isOriginal: boolean;
+  isCurrent?: boolean;
+  reopenCount?: number;
+  reopenReason: string | null;
+  serviceTitle: string;
+  serviceCategory: string;
+  issueSummary: string;
+  branchName: string;
+  branchAddress: string;
+  branchPinCode: string;
+  technicianName: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+  resolution: string | null;
+  isNewFaultClosed?: boolean;
+  workSummary: string | null;
+  diagnosis: { cause: string; notes: string | null; at: string | null } | null;
+  noPartsUsed: boolean;
+  requestPhotos: Array<{ id: string; url: string }>;
+  photos: {
+    diagnosis: Array<{ id: string; url: string; createdAt: string }>;
+    part: Array<{ id: string; url: string; createdAt: string }>;
+    completion: Array<{ id: string; url: string; createdAt: string }>;
+  };
+  parts: Array<{
+    id: string;
+    name: string;
+    partCode: string | null;
+    partNumber: string | null;
+    serialNumber: string | null;
+    quantity: number;
+    unit: string;
+    notes: string | null;
+    photoUrl: string | null;
+    createdAt: string;
+    status?: string;
+  }>;
+  dayReports: Array<{
+    id: string;
+    workDate: string;
+    status: string;
+    progress: string | null;
+    note: string;
+    pendingNote: string | null;
+    visitedSite: boolean | null;
+    nextVisitOn: string | null;
+    technicianName: string;
+    submittedAt: string | null;
+  }>;
+  timeline: Array<{
+    id: string;
+    type: string;
+    fromStatus: string | null;
+    toStatus: string | null;
+    actorName: string;
+    actorType: string;
+    note: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface WarrantyAuditResponse {
+  currentWorkOrderId: string;
+  currentRequestNumber: string;
+  warrantyRootId: string;
+  rootRequestNumber?: string;
+  isWarrantyReopen: boolean;
+  reopenReason: string | null;
+  warrantyExpiresAt: string | null;
+  warrantyDaysLeft?: number | null;
+  warrantyDaysTotal?: number;
+  warrantyExpired?: boolean;
+  totalPriorVisits: number;
+  totalChainVisits?: number;
+  totalReopens?: number;
+  newFaultCount?: number;
+  totalHandoffs?: number;
+  visits: WarrantyAuditVisit[];
+  allChainVisits?: WarrantyAuditVisit[];
 }
 
 export interface WorkOrderPhoto {
@@ -510,17 +632,53 @@ export interface WorkOrderCandidates {
   items: WorkOrderCandidate[];
 }
 
-export type BillingStage = 'IN_PROGRESS' | 'BILL_PENDING' | 'ISSUED' | 'CANCELLED';
+export type BillingStage = 'IN_PROGRESS' | 'BILL_PENDING' | 'DISPUTED' | 'WARRANTY_COVERED' | 'ISSUED' | 'CANCELLED';
 
-export type EntityBillingStatus = 'BILL_PENDING' | 'IN_PROGRESS' | 'ISSUED' | 'IDLE';
+export type EntityBillingStatus = 'DISPUTED' | 'BILL_PENDING' | 'IN_PROGRESS' | 'ISSUED' | 'IDLE';
 
-export type B2bInvoiceStatus = 'ISSUED' | 'SETTLED' | 'CANCELLED';
+export type B2bInvoiceStatus = 'ISSUED' | 'ACCEPTED' | 'DISPUTED' | 'SETTLED' | 'CANCELLED';
 
 export type B2bInvoiceLineType = 'SERVICE' | 'SPARE_PART' | 'OTHER_FEE';
+
+export interface InvoiceRevisionEntry {
+  revisionNumber: number;
+  outcome: 'REJECTED';
+  issuedAt: string;
+  issuedByAdminName: string;
+  subtotalPaise: number;
+  taxPaise: number;
+  totalPaise: number;
+  serviceChargePaise: number;
+  sparePartsPaise: number;
+  otherFeesPaise: number;
+  organizationGstin: string | null;
+  isInterState: boolean;
+  placeOfSupply: string;
+  dueDate: string;
+  notes: string | null;
+  lines: Array<{
+    lineType: B2bInvoiceLineType;
+    description: string;
+    partCode: string | null;
+    hsnSacCode: string | null;
+    quantity: number;
+    unit: string;
+    unitPricePaise: number;
+    totalPaise: number;
+  }>;
+  rejectedAt: string;
+  rejectedByMemberName: string;
+  rejectionReason: string;
+  reissuedAt?: string | null;
+  reissuedByAdminName?: string | null;
+  reissueNote?: string | null;
+}
 
 export interface BillingOverviewSummary {
   inProgress: number;
   billPending: number;
+  disputed?: number;
+  accepted?: number;
   issued: number;
   totalBilledPaise: number;
   settledPaise: number;
@@ -537,6 +695,8 @@ export interface BillingOverviewOrg {
   branchCount: number;
   inProgressCount: number;
   billPendingCount: number;
+  disputedCount?: number;
+  acceptedCount?: number;
   issuedCount: number;
   totalBilledPaise: number;
   settledPaise: number;
@@ -556,6 +716,8 @@ export interface BillingOverviewBranch {
   approvalStatus: 'IN_REVIEW' | 'APPROVED' | 'REJECTED';
   inProgressCount: number;
   billPendingCount: number;
+  disputedCount?: number;
+  acceptedCount?: number;
   issuedCount: number;
   totalBilledPaise: number;
   settledPaise: number;
@@ -580,6 +742,10 @@ export interface BillingQueueInvoiceSummary {
   id: string;
   invoiceNumber: string;
   status: B2bInvoiceStatus;
+  revisionNumber?: number;
+  rejectionReason?: string | null;
+  rejectedAt?: string | null;
+  acceptedAt?: string | null;
   serviceChargePaise: number;
   sparePartsPaise: number;
   otherFeesPaise: number;
@@ -611,10 +777,19 @@ export interface BillingQueueItem {
   workOrderStatus: WorkOrderStatus;
   billingStage: BillingStage;
   urgency: WorkOrderUrgency;
+  resolution?: string | null;
+  isWarrantyReopen?: boolean;
+  reopenedFromId?: string | null;
+  reopenedFromRequestNumber?: string | null;
+  warrantyRootId?: string | null;
+  warrantyExpiresAt?: string | null;
+  reopenCount?: number;
+  reopenReason?: string | null;
   serviceId: string;
   serviceTitle: string;
   categoryName: string;
   issueSummary: string;
+  referenceServicePricePaise?: number;
   catalogServicePricePaise: number;
   technicianName: string | null;
   partsSummary: {
@@ -626,6 +801,12 @@ export interface BillingQueueItem {
   verifiedAt: string | null;
   completedAt: string | null;
   createdAt: string;
+  rootInvoice?: {
+    id: string;
+    invoiceNumber: string;
+    status: B2bInvoiceStatus;
+    totalPaise: number;
+  } | null;
   invoice: BillingQueueInvoiceSummary | null;
 }
 
@@ -696,6 +877,16 @@ export interface B2bAdminInvoice {
   dueDate: string;
   issuedAt: string;
   issuedByAdminName: string;
+  revisionNumber?: number;
+  acceptedAt?: string | null;
+  acceptedByMemberName?: string | null;
+  rejectedAt?: string | null;
+  rejectedByMemberName?: string | null;
+  rejectionReason?: string | null;
+  reissuedAt?: string | null;
+  reissuedByAdminName?: string | null;
+  reissueNote?: string | null;
+  revisionHistory?: InvoiceRevisionEntry[];
   settledAt: string | null;
   settledReference: string | null;
   pdfReady: boolean;
@@ -708,6 +899,14 @@ export interface BillingPrepareResponse {
     requestNumber: string;
     status: WorkOrderStatus;
     billingStage: BillingStage;
+    isWarrantyReopen?: boolean;
+    reopenedFromId?: string | null;
+    reopenedFromRequestNumber?: string | null;
+    warrantyRootId?: string | null;
+    warrantyExpiresAt?: string | null;
+    resolution?: string | null;
+    reopenCount?: number;
+    reopenReason?: string | null;
     serviceId: string;
     serviceTitle: string;
     categoryName: string;
@@ -745,6 +944,12 @@ export interface BillingPrepareResponse {
     isInterState: boolean;
     placeOfSupply: string;
   };
+  rootInvoice?: {
+    id: string;
+    invoiceNumber: string;
+    status: B2bInvoiceStatus;
+    totalPaise: number;
+  } | null;
   existingInvoice: B2bAdminInvoice | null;
 }
 
@@ -777,6 +982,7 @@ export interface WorkOrderFilter {
   branchId?: string;
   /** ALL, OPEN, or a comma-separated list of statuses. */
   status?: string;
+  warranty?: boolean;
   search?: string;
 }
 
@@ -1426,6 +1632,7 @@ export const b2bAdminApi = {
     if (params.organizationId) q.set('organizationId', params.organizationId);
     if (params.branchId) q.set('branchId', params.branchId);
     if (params.status && params.status !== 'ALL') q.set('status', params.status);
+    if (params.warranty) q.set('warranty', 'true');
     if (params.search?.trim()) q.set('search', params.search.trim().slice(0, 100));
     if (params.cursor) q.set('cursor', params.cursor);
     q.set('limit', String(params.limit ?? 25));
@@ -1445,6 +1652,9 @@ export const b2bAdminApi = {
   },
   async getWorkOrder(id: string, signal?: AbortSignal) {
     return (await request<WorkOrderDetail>('GET', `work-orders/${enc(id)}`, { signal })).data;
+  },
+  async getWorkOrderAudit(id: string, signal?: AbortSignal) {
+    return (await request<WarrantyAuditResponse>('GET', `work-orders/${enc(id)}/previous-audit`, { signal })).data;
   },
   async workOrderAction(
     id: string,
@@ -1491,7 +1701,7 @@ export const b2bAdminApi = {
     params: {
       organizationId?: string;
       branchId?: string;
-      stage?: 'ALL' | 'BILL_PENDING' | 'IN_PROGRESS' | 'ISSUED';
+      stage?: 'ALL' | 'BILL_PENDING' | 'DISPUTED' | 'ACCEPTED' | 'IN_PROGRESS' | 'ISSUED';
       search?: string;
       cursor?: string | null;
       limit?: number;
@@ -1537,6 +1747,18 @@ export const b2bAdminApi = {
   ) {
     return (
       await request<B2bAdminInvoice>('POST', `billing/invoices/${enc(invoiceId)}/settle`, {
+        body: input,
+      })
+    ).data;
+  },
+  async reissueBillingInvoice(
+    invoiceId: string,
+    input: Omit<IssueB2bInvoiceInput, 'confirmPendingParts' | 'pendingPartDecisions'> & {
+      reissueNote?: string;
+    },
+  ) {
+    return (
+      await request<B2bAdminInvoice>('POST', `billing/invoices/${enc(invoiceId)}/reissue`, {
         body: input,
       })
     ).data;
@@ -1643,6 +1865,7 @@ export const b2bKeys = {
   recovery: (status: string, page: number) => `b2b:recovery:${status}:p=${page}`,
   workOrderOverview: (orgId: string) => `b2b:wo-overview:${orgId || 'all'}`,
   workOrder: (id: string) => `b2b:wo:${id}`,
+  workOrderAudit: (id: string) => `b2b:wo-audit:${id}`,
   billingOverview: (orgId: string) => `b2b:billing-overview:${orgId || 'all'}`,
   billingPrepare: (workOrderId: string) => `b2b:billing-prepare:${workOrderId}`,
   billingInvoice: (invoiceId: string) => `b2b:billing-invoice:${invoiceId}`,

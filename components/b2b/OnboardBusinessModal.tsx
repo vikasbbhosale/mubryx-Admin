@@ -252,6 +252,13 @@ export function OnboardBusinessModal({ open, onClose }: { open: boolean; onClose
             ? 'This exact request was already completed; no duplicate was created.'
             : `${org.displayName} is ${org.status === 'ACTIVE' ? 'live' : 'created and waiting for activation'}.`}
         </Notice>
+        {!result.replayed && result.welcomeEmail && (
+          <Notice tone={result.welcomeEmail.sent ? 'success' : 'warning'}>
+            {result.welcomeEmail.sent
+              ? `Welcome email with login ID, password, and portal details was sent to ${result.welcomeEmail.to}.`
+              : `Business was created, but the welcome email could not be sent to ${result.welcomeEmail.to}${result.welcomeEmail.error ? ` (${result.welcomeEmail.error})` : ''}. Share the credentials below manually.`}
+          </Notice>
+        )}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
           <dt className="text-slate-500">Login ID</dt>
           <dd className="font-mono text-slate-900 dark:text-white">{org.loginId}</dd>
@@ -269,8 +276,9 @@ export function OnboardBusinessModal({ open, onClose }: { open: boolean; onClose
           <OneTimeSecret label="Activation code for the owner" value={result.activationToken} />
         )}
         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          Give the owner the login ID and password through a verified channel. Mubryx never shows
-          the password again; reset it from the business page if it is lost.
+          {result.welcomeEmail?.sent
+            ? 'The owner can also change this password anytime from Settings in the business portal. Mubryx never shows the password here again.'
+            : 'Give the owner the login ID and password through a verified channel. Mubryx never shows the password again; reset it from the business page if it is lost.'}
         </p>
       </Modal>
     );
@@ -394,7 +402,12 @@ export function OnboardBusinessModal({ open, onClose }: { open: boolean; onClose
           <Field label="Full name" required error={errorFor('ownerName')}>
             <TextInput value={form.ownerName} onChange={(e) => set('ownerName')(e.target.value)} />
           </Field>
-          <Field label="Email" required error={errorFor('ownerEmail')}>
+          <Field
+            label="Email"
+            required
+            hint="Login ID, password, and portal details are emailed here automatically."
+            error={errorFor('ownerEmail')}
+          >
             <TextInput
               type="email"
               value={form.ownerEmail}

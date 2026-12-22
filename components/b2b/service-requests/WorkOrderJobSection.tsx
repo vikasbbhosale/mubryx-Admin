@@ -58,6 +58,7 @@ const RESOLUTION_LABEL: Record<string, string> = {
   PARTIALLY_RESOLVED: 'Partly fixed',
   NOT_REPAIRABLE: 'Not repairable',
   REPLACEMENT_RECOMMENDED: 'Replacement recommended',
+  NEW_FAULT_NOT_COVERED: 'New fault · not covered by warranty',
 };
 
 const day = (d: string) =>
@@ -466,7 +467,9 @@ export function WorkOrderJobSection({
                 className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded ${
                   job.resolution === 'RESOLVED'
                     ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                    : job.resolution === 'NEW_FAULT_NOT_COVERED'
+                      ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
                 }`}
               >
                 {RESOLUTION_LABEL[job.resolution] ?? job.resolution}

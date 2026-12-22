@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  History,
   ImageOff,
   Lock,
   MapPin,
@@ -14,6 +15,7 @@ import {
   PauseCircle,
   PlayCircle,
   RefreshCw,
+  ShieldCheck,
   UserCog,
   UserRound,
   X,
@@ -34,14 +36,17 @@ import { Button, formatDateTime, InlineError, Modal, TextArea } from '@/componen
 import {
   ago,
   EmptyState,
+  NewFaultBadge,
   Skeleton,
   STATUS_META,
   URGENCY_META,
   useNow,
+  WarrantyBadge,
   WorkOrderStatusBadge,
 } from './shared';
 import { AssignTechnicianModal } from './AssignTechnicianModal';
 import { WorkOrderJobSection } from './WorkOrderJobSection';
+import { WarrantyAuditDrawer } from './WarrantyAuditDrawer';
 
 type ReasonAction = 'hold' | 'resume' | 'cancel';
 
@@ -70,6 +75,12 @@ function eventTitle(e: WorkOrderEvent): string {
   switch (e.type) {
     case 'CREATED':
       return 'Request raised';
+    case 'WARRANTY_REOPENED':
+      return 'Reopened under 30-day warranty';
+    case 'REOPEN_UNAVAILABLE':
+      return 'Technician marked not available';
+    case 'NEW_FAULT_CLOSED':
+      return 'Closed as new unrelated fault';
     case 'CANCELLED':
       return 'Cancelled';
     case 'ON_HOLD':
@@ -183,10 +194,12 @@ export function WorkOrderDrawer({
   id,
   onClose,
   onChanged,
+  onSelectWorkOrder,
 }: {
   id: string;
   onClose: () => void;
   onChanged: (next: WorkOrderDetail) => void;
+  onSelectWorkOrder?: (nextId: string) => void;
 }) {
   const now = useNow(30_000);
   const q = useAdminQuery(b2bKeys.workOrder(id), (signal) => b2bAdminApi.getWorkOrder(id, signal), {
@@ -203,6 +216,7 @@ export function WorkOrderDrawer({
   const [photo, setPhoto] = useState<number | null>(null);
   const [broken, setBroken] = useState<Record<string, true>>({});
   const [assigning, setAssigning] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
 
   const perform = async (kind: string, call: () => Promise<WorkOrderDetail>): Promise<boolean> => {
     setBusy(kind);
@@ -268,7 +282,7 @@ export function WorkOrderDrawer({
       <div
         className="relative w-full max-w-[560px] h-full flex flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl animate-in slide-in-from-right duration-200"
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !reasonFor && photo === null && !assigning) onClose();
+          if (e.key === 'Escape' && !reasonFor && photo === null && !assigning && !auditOpen) onClose();
         }}
       >
         {/* Header */}
@@ -279,6 +293,10 @@ export function WorkOrderDrawer({
                 {wo?.requestNumber ?? '···'}
               </span>
               {wo && <WorkOrderStatusBadge status={wo.status} />}
+              {wo?.isWarrantyReopen && (
+                <WarrantyBadge reopenCount={wo.warranty?.reopenCount} freeLabel />
+              )}
+              {wo?.resolution === 'NEW_FAULT_NOT_COVERED' && <NewFaultBadge />}
             </div>
             <h2 className="mt-1 text-base font-bold text-slate-900 dark:text-white leading-snug truncate">
               {wo ? wo.serviceTitle : <Skeleton className="h-5 w-56" />}
@@ -435,6 +453,59 @@ export function WorkOrderDrawer({
             </div>
           ) : (
             <>
+              {(wo.isWarrantyReopen || (wo.chainVisitCount ?? 1) > 1) && (
+                <div className="px-5 py-3.5 border-b border-emerald-200/70 dark:border-emerald-500/20 bg-emerald-50/70 dark:bg-emerald-500/10 space-y-2">
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          {wo.isWarrantyReopen
+                            ? `30-Day Free Warranty Reopen #${wo.warranty?.reopenCount ?? 1}`
+                            : `Has ${(wo.chainVisitCount ?? 1) - 1} Warranty Reopen${(wo.chainVisitCount ?? 1) > 2 ? 's' : ''}`}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-emerald-800 dark:text-emerald-300 mt-0.5">
+                        {wo.warranty?.warrantyExpired
+                          ? '30-day warranty window ended (anchored to original visit).'
+                          : typeof wo.warranty?.warrantyDaysLeft === 'number'
+                            ? `${wo.warranty.warrantyDaysLeft} of 30 days remaining · anchored to original visit (never resets).`
+                            : '30-day warranty anchored strictly to original visit.'}
+                      </p>
+                      {wo.warranty?.reopenReason && (
+                        <p className="text-[11px] text-slate-800 dark:text-slate-100 mt-1">
+                          <span className="font-semibold">Reopen reason:</span> {wo.warranty.reopenReason}
+                        </p>
+                      )}
+                      {wo.reopenedFromRequestNumber && (
+                        <p className="text-[10.5px] text-slate-600 dark:text-slate-300 mt-0.5">
+                          Parent request: <span className="font-mono font-semibold">{wo.reopenedFromRequestNumber}</span>
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      variant="secondary"
+                      icon={<History className="w-3.5 h-3.5" />}
+                      onClick={() => setAuditOpen(true)}
+                    >
+                      View Full Audit ({wo.chainVisitCount ?? 1})
+                    </Button>
+                  </div>
+                  {(wo.transferHistory?.length ?? 0) > 0 && (
+                    <div className="pt-2 border-t border-emerald-200/70 dark:border-emerald-500/20 space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                        Not Available Handoffs
+                      </div>
+                      {wo.transferHistory!.map((tr) => (
+                        <p key={tr.id} className="text-[11px] text-amber-900 dark:text-amber-200">
+                          <strong>{tr.technicianName}</strong> — {tr.reason}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <Section icon={<MessageSquare className="w-3.5 h-3.5" />} title="Reported issue">
                 <p className="text-[13px] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
                   {wo.issueSummary}
@@ -777,6 +848,14 @@ export function WorkOrderDrawer({
             onChanged(next);
             setAssigning(false);
           }}
+        />
+      )}
+
+      {auditOpen && wo && (
+        <WarrantyAuditDrawer
+          workOrderId={wo.id}
+          onClose={() => setAuditOpen(false)}
+          onOpenWorkOrder={onSelectWorkOrder}
         />
       )}
     </div>
