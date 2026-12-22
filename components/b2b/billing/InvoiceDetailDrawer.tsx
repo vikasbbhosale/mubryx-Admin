@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Download, Loader2, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Loader2, Lock, PencilLine, RefreshCw, X } from 'lucide-react';
 import {
   b2bAdminApi,
   b2bKeys,
@@ -27,10 +27,12 @@ export function InvoiceDetailDrawer({
   invoiceId,
   onClose,
   onUpdated,
+  onReissue,
 }: {
   invoiceId: string | null;
   onClose: () => void;
   onUpdated: () => void;
+  onReissue?: (invoiceId: string) => void;
 }) {
   const query = useAdminQuery<B2bAdminInvoice>(
     invoiceId ? b2bKeys.billingInvoice(invoiceId) : null,
@@ -106,6 +108,11 @@ export function InvoiceDetailDrawer({
               <h3 className="text-base font-bold text-slate-900 dark:text-white font-mono">
                 {inv ? inv.invoiceNumber : 'Loading Invoice...'}
               </h3>
+              {inv && (inv.revisionNumber ?? 1) > 1 && (
+                <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[10px] font-bold">
+                  Rev {inv.revisionNumber}
+                </span>
+              )}
               {inv && <InvoiceStatusBadge status={inv.status} />}
             </div>
             {inv && (
@@ -272,8 +279,51 @@ export function InvoiceDetailDrawer({
                 </div>
               </div>
 
+              {/* Owner Review Banners */}
+              {inv.status === 'DISPUTED' && (
+                <div className="rounded-xl border border-rose-200 dark:border-rose-500/40 bg-rose-50/75 dark:bg-rose-500/10 p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-bold text-rose-800 dark:text-rose-200">
+                        Rejected by Business Owner — Revision Requested
+                      </div>
+                      <p className="text-rose-900 dark:text-rose-100 font-medium whitespace-pre-wrap">
+                        &ldquo;{inv.rejectionReason || 'Revision requested.'}&rdquo;
+                      </p>
+                      <div className="text-[11px] text-rose-700/80 dark:text-rose-300/80">
+                        {inv.rejectedByMemberName ? `By ${inv.rejectedByMemberName}` : ''}
+                        {inv.rejectedAt ? ` · ${formatDateTime(inv.rejectedAt)}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  {onReissue && (
+                    <div className="pt-1">
+                      <Button
+                        variant="primary"
+                        icon={<PencilLine className="w-3.5 h-3.5" />}
+                        onClick={() => onReissue(inv.id)}
+                      >
+                        Edit &amp; Reissue Bill (→ Rev {(inv.revisionNumber ?? 1) + 1})
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {inv.status === 'ACCEPTED' && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-500/10 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+                  <Lock className="w-4 h-4 shrink-0 text-emerald-600" />
+                  <span>
+                    <strong>Accepted &amp; Permanently Locked</strong>
+                    {inv.acceptedByMemberName ? ` by ${inv.acceptedByMemberName}` : ''}
+                    {inv.acceptedAt ? ` on ${formatDateTime(inv.acceptedAt)}` : ''}. This invoice can no longer be edited or reissued.
+                  </span>
+                </div>
+              )}
+
               {/* Settlement Section */}
-              {inv.status === 'ISSUED' ? (
+              {inv.status === 'ISSUED' || inv.status === 'ACCEPTED' ? (
                 <form
                   onSubmit={handleSettle}
                   className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3"
@@ -310,6 +360,41 @@ export function InvoiceDetailDrawer({
                   </span>
                 </div>
               ) : null}
+
+              {/* Revision History */}
+              {(inv.revisionHistory ?? []).length > 0 && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    Revision History ({inv.revisionHistory!.length})
+                  </div>
+                  <div className="space-y-2">
+                    {[...inv.revisionHistory!].reverse().map((rev) => (
+                      <div
+                        key={`rev-${rev.revisionNumber}-${rev.rejectedAt}`}
+                        className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            Rev {rev.revisionNumber} · {formatInrFromPaise(rev.totalPaise)}
+                          </span>
+                          <span className="text-[10.5px] text-slate-500">
+                            Rejected {formatDateTime(rev.rejectedAt)}
+                          </span>
+                        </div>
+                        <div className="text-rose-700 dark:text-rose-300 font-medium">
+                          &ldquo;{rev.rejectionReason}&rdquo; — {rev.rejectedByMemberName}
+                        </div>
+                        {rev.reissuedAt && (
+                          <div className="text-[10.5px] text-slate-500">
+                            Reissued {formatDateTime(rev.reissuedAt)} by {rev.reissuedByAdminName || 'Admin'}
+                            {rev.reissueNote ? ` · ${rev.reissueNote}` : ''}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           ) : null}
         </div>

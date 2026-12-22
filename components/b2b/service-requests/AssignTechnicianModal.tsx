@@ -58,6 +58,23 @@ export function AssignTechnicianModal({
       onAssigned(next);
     } catch (err) {
       const e = err as AdminApiError;
+      // If a timeout/5xx/conflict occurred, verify whether the server actually committed
+      // the assignment so admins never see a false error or double-submit.
+      if (!e?.status || e.status >= 500 || e.code === 'VERSION_CONFLICT') {
+        try {
+          const fresh = await b2bAdminApi.getWorkOrder(wo.id);
+          if (fresh?.job?.technician?.id === pick) {
+            onAssigned(fresh);
+            return;
+          }
+          if (fresh && fresh.version !== wo.version) {
+            onAssigned(fresh);
+            return;
+          }
+        } catch {
+          // Fall through and surface original error.
+        }
+      }
       setError(
         e?.code === 'VERSION_CONFLICT'
           ? 'This request changed a moment ago. Close this, review the latest version and try again.'

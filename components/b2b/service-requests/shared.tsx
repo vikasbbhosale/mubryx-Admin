@@ -77,6 +77,22 @@ export function UrgencyTag({ urgency }: { urgency: WorkOrderUrgency }) {
   return <span className={`text-[10.5px] font-bold ${m.cls}`}>{m.label}</span>;
 }
 
+export function WarrantyBadge({ reopenCount, freeLabel = false }: { reopenCount?: number; freeLabel?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9.5px] font-bold uppercase tracking-wide whitespace-nowrap bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+      Warranty{reopenCount ? ` #${reopenCount}` : ''}{freeLabel ? ' · ₹0' : ''}
+    </span>
+  );
+}
+
+export function NewFaultBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9.5px] font-bold uppercase tracking-wide whitespace-nowrap bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30">
+      New Fault
+    </span>
+  );
+}
+
 /** Current time that ticks, so relative ages stay fresh without impure renders. */
 export function useNow(intervalMs = 60_000): number {
   const [now, setNow] = useState(() => Date.now());

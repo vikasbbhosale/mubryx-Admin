@@ -7,6 +7,7 @@ import {
   Building2,
   Camera,
   ClipboardList,
+  History,
   Loader2,
   RefreshCw,
   Search,
@@ -29,9 +30,11 @@ import { Button, InlineError, LoadMore, Select, TextInput } from '@/components/b
 import {
   ago,
   EmptyState,
+  NewFaultBadge,
   Skeleton,
   UrgencyTag,
   useNow,
+  WarrantyBadge,
   WorkOrderStatusBadge,
 } from './shared';
 import { WorkOrderDrawer } from './WorkOrderDrawer';
@@ -58,6 +61,7 @@ export interface WorkspaceTab {
   value: string;
   label: string;
   statuses: string;
+  warranty?: boolean;
 }
 
 export interface WorkspaceStat {
@@ -155,7 +159,13 @@ function WorkspaceInner({ view }: { view: WorkspaceView }) {
   const branch = branches.find((b) => b.id === branchId);
 
   // The list itself.
-  const filter = { organizationId: orgId, branchId, status: activeTab.statuses, search };
+  const filter = {
+    organizationId: orgId,
+    branchId,
+    status: activeTab.statuses,
+    warranty: activeTab.warranty,
+    search,
+  };
   const [baseline, setBaseline] = useState<{ key: string; total: number } | null>(null);
   const filterKey = JSON.stringify(filter);
   const list = useInfiniteList<WorkOrderRow>(
@@ -444,10 +454,23 @@ function WorkspaceInner({ view }: { view: WorkspaceView }) {
                       }`}
                     >
                       <span className="min-w-0">
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center gap-2 flex-wrap">
                           <span className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
                             {r.serviceTitle}
                           </span>
+                          {r.isWarrantyReopen && (
+                            <WarrantyBadge reopenCount={r.warranty?.reopenCount} />
+                          )}
+                          {r.resolution === 'NEW_FAULT_NOT_COVERED' && <NewFaultBadge />}
+                          {(r.chainVisitCount ?? 1) > 1 && (
+                            <span
+                              className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                              title="Full warranty audit chain available"
+                            >
+                              <History className="w-3 h-3" />
+                              {r.chainVisitCount} visits
+                            </span>
+                          )}
                           <UrgencyTag urgency={r.urgency} />
                           {r.photoCount > 0 && (
                             <span className="inline-flex items-center gap-0.5 text-[10.5px] text-slate-400" title={`${r.photoCount} photos`}>
@@ -512,7 +535,13 @@ function WorkspaceInner({ view }: { view: WorkspaceView }) {
       </div>
 
       {openId && (
-        <WorkOrderDrawer key={openId} id={openId} onClose={() => setParams({ id: null })} onChanged={onChanged} />
+        <WorkOrderDrawer
+          key={openId}
+          id={openId}
+          onClose={() => setParams({ id: null })}
+          onChanged={onChanged}
+          onSelectWorkOrder={(nextId) => setParams({ id: nextId })}
+        />
       )}
     </div>
   );
