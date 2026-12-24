@@ -32,6 +32,7 @@ import {
   CalendarCheck2,
   GitBranchPlus,
   KeyRound,
+  Tag,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useB2bNavCounts } from '@/lib/b2b-nav-counts';
@@ -145,6 +146,7 @@ export default function AdminSidebar() {
       title: 'Finance & Catalog',
       items: [
         { name: 'Ledger & Wallets', href: '/finance', icon: Wallet },
+        { name: 'Offers & Coupons', href: '/offers', icon: Tag },
         { name: 'Services Catalog', href: '/services', icon: Layers },
         { name: 'Service Coverage', href: '/coverage', icon: MapPin },
       ],

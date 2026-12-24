@@ -15,7 +15,8 @@ import {
   LifeBuoy, 
   ArrowRight, 
   Clock, 
-  Command 
+  Command,
+  Tag,
 } from 'lucide-react';
 
 interface CommandItem {
@@ -102,6 +103,14 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
       category: 'Catalog',
       href: '/services',
       icon: Layers,
+    },
+    {
+      id: 'nav-offers',
+      title: 'Offers & Coupon Codes',
+      category: 'Catalog',
+      href: '/offers',
+      icon: Tag,
+      shortcut: 'G O',
     },
     {
       id: 'nav-audit',
