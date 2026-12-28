@@ -46,17 +46,19 @@ export async function GET(
     return response;
   }
 
-  const pdfBuffer = await res.arrayBuffer();
   const contentType = res.headers.get('content-type') || 'application/pdf';
   const contentDisposition =
     res.headers.get('content-disposition') ||
     `attachment; filename="b2b-invoice-${id}.pdf"`;
+  const contentLength = res.headers.get('content-length');
 
-  return new NextResponse(pdfBuffer, {
+  // Stream PDF directly without buffering full file into Next.js heap.
+  return new NextResponse(res.body, {
     status: 200,
     headers: {
       'Content-Type': contentType,
       'Content-Disposition': contentDisposition,
+      ...(contentLength ? { 'Content-Length': contentLength } : {}),
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     },

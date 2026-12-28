@@ -60,10 +60,17 @@ export async function forwardToBackend(
 
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const targetUrl = `${SERVER_API_URL}${cleanEndpoint}`;
+  const isPdfOrUpload =
+    cleanEndpoint.includes('/pdf') ||
+    (options.headers instanceof Headers &&
+      (options.headers.get('content-type') || '').includes('multipart/'));
+  const signal =
+    options.signal ?? AbortSignal.timeout(isPdfOrUpload ? 60_000 : 20_000);
 
   return fetch(targetUrl, {
     ...options,
     headers,
+    signal,
     cache: 'no-store',
   });
 }

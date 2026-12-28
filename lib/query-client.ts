@@ -71,7 +71,9 @@ class QueryClient {
       return entry.data;
     }
 
-    return this.executeFetch(key, fetcher, signal);
+    // Do NOT couple a single caller's AbortSignal into a shared in-flight dedup request
+    // (one component unmounting must never cancel another component's request).
+    return this.executeFetch(key, fetcher, forceRefresh ? signal : undefined);
   }
 
   /**
