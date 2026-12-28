@@ -92,6 +92,15 @@ const ROUTES: Array<{ method: string; pattern: RegExp; query?: string[] }> = [
     pattern: new RegExp(`^attendance/technicians/${ID}/stats$`),
     query: ['month'],
   },
+  {
+    method: 'GET',
+    pattern: /^attendance\/leave-requests$/,
+    query: ['status'],
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^attendance/leave-requests/${ID}/review$`),
+  },
 ];
 
 type Ctx = { params: Promise<{ path: string[] }> };

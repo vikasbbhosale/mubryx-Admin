@@ -44,6 +44,13 @@ import {
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CaseDrawer } from '@/components/ui/CaseDrawer';
 import { DestructiveModal } from '@/components/ui/DestructiveModal';
+import { Button, InlineError, Modal, TextArea } from '@/components/b2b/ui';
+import {
+  b2bAdminApi,
+  invalidateAttendance,
+  useAdminMutation,
+  type WorkforceMode,
+} from '@/lib/b2b-admin';
 import { queryClient } from '@/lib/query-client';
 
 interface SkillItem {
@@ -72,10 +79,14 @@ interface DocumentItem {
 interface BankDetailsItem {
   id: string;
   bankName: string;
+  branchName?: string | null;
   accountNumber: string;
   ifsc: string;
   accountHolder: string;
+  upiId?: string | null;
+  upiVerified?: boolean;
   isVerified?: boolean;
+  passbookDocumentId?: string | null;
 }
 
 interface ExperienceItem {
@@ -136,6 +147,8 @@ interface Technician {
   bio?: string | null;
   experienceYears?: number | null;
   onboardingStatus: string;
+  workforceMode?: WorkforceMode;
+  workforceModeChangedAt?: string | null;
   isOnline?: boolean;
   rating?: number | null;
   totalRatings?: number;
@@ -171,6 +184,7 @@ const getTechniciansCacheKey = (status: string, q: string) =>
 
 export default function TechniciansPage() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [modeFilter, setModeFilter] = useState<'ALL' | WorkforceMode>('ALL');
   const [search, setSearch] = useState('');
 
   const [technicians, setTechnicians] = useState<Technician[]>(() => {
@@ -198,6 +212,55 @@ export default function TechniciansPage() {
   
   const [suspendTarget, setSuspendTarget] = useState<Technician | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+
+  const [modeTarget, setModeTarget] = useState<Technician | null>(null);
+  const [modeReason, setModeReason] = useState('');
+  const switchMode = useAdminMutation(
+    (id: string, mode: WorkforceMode, why: string) =>
+      b2bAdminApi.setWorkforceMode(id, mode, why),
+  );
+  const nextWorkforceMode: WorkforceMode | null = modeTarget
+    ? (modeTarget.workforceMode ?? 'TASK_BASED') === 'JOB_BASED'
+      ? 'TASK_BASED'
+      : 'JOB_BASED'
+    : null;
+
+  const openModeModal = (tech: Technician) => {
+    switchMode.reset();
+    setModeReason('');
+    setModeTarget(tech);
+  };
+
+  const confirmModeSwitch = async () => {
+    if (!modeTarget || !nextWorkforceMode || modeReason.trim().length < 3) return;
+    const res = await switchMode.mutate(
+      modeTarget.id,
+      nextWorkforceMode,
+      modeReason.trim(),
+    );
+    if (res !== undefined) {
+      const updatedId = modeTarget.id;
+      const nowIso = new Date().toISOString();
+      setTechnicians((prev) =>
+        prev.map((t) =>
+          t.id === updatedId
+            ? { ...t, workforceMode: nextWorkforceMode, workforceModeChangedAt: nowIso }
+            : t,
+        ),
+      );
+      setSelectedTech((prev) =>
+        prev && prev.id === updatedId
+          ? { ...prev, workforceMode: nextWorkforceMode, workforceModeChangedAt: nowIso }
+          : prev,
+      );
+      queryClient.invalidateQuery(`technician:detail:${updatedId}`);
+      queryClient.invalidateQueriesByPrefix('technicians:list');
+      invalidateAttendance(updatedId);
+      setModeTarget(null);
+      setModeReason('');
+      fetchTechnicians(true, true);
+    }
+  };
 
   const selectedTechRef = useRef<Technician | null>(null);
   selectedTechRef.current = selectedTech;
@@ -247,7 +310,12 @@ export default function TechniciansPage() {
       const currentSelected = selectedTechRef.current;
       if (currentSelected) {
         const updated = items.find((t: Technician) => t.id === currentSelected.id);
-        if (updated && (updated.updatedAt !== currentSelected.updatedAt || updated.onboardingStatus !== currentSelected.onboardingStatus)) {
+        if (
+          updated &&
+          (updated.updatedAt !== currentSelected.updatedAt ||
+            updated.onboardingStatus !== currentSelected.onboardingStatus ||
+            updated.workforceMode !== currentSelected.workforceMode)
+        ) {
           setSelectedTech(prev => prev ? { ...prev, ...updated } : updated);
         }
       }
@@ -321,6 +389,48 @@ export default function TechniciansPage() {
     }
   };
 
+  const [bankVerifyLoading, setBankVerifyLoading] = useState(false);
+
+  const handleVerifyBankDetails = async (isVerified: boolean) => {
+    if (!selectedTech || !selectedTech.bankDetails || bankVerifyLoading) return;
+    setBankVerifyLoading(true);
+    try {
+      const res = await fetch(`/api/technicians/${selectedTech.id}/bank-details/verify`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isVerified,
+          ...(selectedTech.bankDetails.upiId ? { upiVerified: isVerified } : {}),
+          reason: isVerified ? 'Admin verified bank account & passbook' : 'Admin marked bank account unverified',
+        }),
+      });
+      if (res.ok) {
+        setSelectedTech((prev) =>
+          prev && prev.bankDetails
+            ? {
+                ...prev,
+                bankDetails: {
+                  ...prev.bankDetails,
+                  isVerified,
+                  ...(prev.bankDetails.upiId ? { upiVerified: isVerified } : {}),
+                },
+              }
+            : prev,
+        );
+        queryClient.invalidateQuery(`technician:detail:${selectedTech.id}`);
+        queryClient.invalidateQueriesByPrefix('technicians:list');
+        fetchTechnicians(true, true);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.message || 'Failed to update bank verification status');
+      }
+    } catch (e: any) {
+      alert(e?.message || 'Failed to update bank verification status');
+    } finally {
+      setBankVerifyLoading(false);
+    }
+  };
+
   const [reuploadLoading, setReuploadLoading] = useState(false);
 
   const handleToggleReupload = async (enable: boolean) => {
@@ -364,7 +474,11 @@ export default function TechniciansPage() {
   };
 
   // Safely memoize array slice to prevent any object/type collision
-  const techList = useMemo(() => (Array.isArray(technicians) ? technicians : []), [technicians]);
+  const techList = useMemo(() => {
+    const base = Array.isArray(technicians) ? technicians : [];
+    if (modeFilter === 'ALL') return base;
+    return base.filter((t) => (t.workforceMode ?? 'TASK_BASED') === modeFilter);
+  }, [technicians, modeFilter]);
 
   // Status breakdown metrics
   const countTotal = metrics?.total ?? techList.length;
@@ -493,6 +607,16 @@ export default function TechniciansPage() {
         </div>
 
         <select
+          value={modeFilter}
+          onChange={(e) => setModeFilter(e.target.value as 'ALL' | WorkforceMode)}
+          className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer w-full sm:w-auto"
+        >
+          <option value="ALL">All Modes</option>
+          <option value="TASK_BASED">Task-Based</option>
+          <option value="JOB_BASED">Job-Based</option>
+        </select>
+
+        <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer w-full sm:w-auto"
@@ -559,9 +683,20 @@ export default function TechniciansPage() {
                           <span className={`absolute bottom-0 right-0 w-2 h-2 rounded-full ring-1 ring-white dark:ring-slate-900 z-20 ${t.isOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />
                         </div>
                         <div className="truncate">
-                          <span className="font-semibold text-slate-900 dark:text-white block truncate">
-                            {t.fullName || 'Technician'}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold text-slate-900 dark:text-white truncate">
+                              {t.fullName || 'Technician'}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold flex-shrink-0 ${
+                                (t.workforceMode ?? 'TASK_BASED') === 'JOB_BASED'
+                                  ? 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/25'
+                                  : 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/25'
+                              }`}
+                            >
+                              {(t.workforceMode ?? 'TASK_BASED') === 'JOB_BASED' ? 'Job-based' : 'Task-based'}
+                            </span>
+                          </div>
                           <span className="text-[10px] text-slate-500 dark:text-slate-500 font-mono block">
                             {t.experienceYears ? `${t.experienceYears} yrs exp` : 'Verified Partner'}
                           </span>
@@ -896,6 +1031,53 @@ export default function TechniciansPage() {
             {/* Tab 1: Profile & Onboarding */}
             {drawerTab === 'overview' && (
               <div className="space-y-4">
+                {/* Workforce Mode Control (Task-Based <-> Job-Based) */}
+                <div
+                  className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    (selectedTech.workforceMode ?? 'TASK_BASED') === 'JOB_BASED'
+                      ? 'bg-violet-50/70 dark:bg-violet-950/25 border-violet-200 dark:border-violet-800/60'
+                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Briefcase className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+                        Workforce Mode
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          (selectedTech.workforceMode ?? 'TASK_BASED') === 'JOB_BASED'
+                            ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30'
+                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                        }`}
+                      >
+                        {(selectedTech.workforceMode ?? 'TASK_BASED') === 'JOB_BASED'
+                          ? 'Job-Based (Dedicated B2B)'
+                          : 'Task-Based (Retail)'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {(selectedTech.workforceMode ?? 'TASK_BASED') === 'JOB_BASED'
+                        ? 'Assigned to dedicated B2B jobs and daily attendance tracking. Retail offers are paused.'
+                        : 'Receives nearby retail offers. Switch to Job-Based to assign dedicated B2B jobs & attendance.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openModeModal(selectedTech)}
+                    className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 shadow-xs ${
+                      (selectedTech.workforceMode ?? 'TASK_BASED') === 'JOB_BASED'
+                        ? 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        : 'bg-violet-600 hover:bg-violet-500 text-white'
+                    }`}
+                  >
+                    {(selectedTech.workforceMode ?? 'TASK_BASED') === 'JOB_BASED'
+                      ? 'Switch to Task-Based'
+                      : 'Switch to Job-Based'}
+                  </button>
+                </div>
+
                 {/* Contact & Identity */}
                 <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
                   <div className="flex items-center justify-between">
@@ -1137,7 +1319,7 @@ export default function TechniciansPage() {
                                   ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
                                   : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
                               }`}>
-                                {doc.status || 'VERIFIED'}
+                                {doc.status || 'PENDING'}
                               </span>
                             </div>
 
@@ -1272,15 +1454,39 @@ export default function TechniciansPage() {
             {drawerTab === 'banking' && (
               <div className="space-y-4">
                 <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                       <CreditCard className="w-3.5 h-3.5 text-blue-500" />
                       Designated Payout Bank Account
                     </span>
                     {selectedTech.bankDetails && (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                        ACH / NEFT Ready
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                            selectedTech.bankDetails.isVerified
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                          }`}
+                        >
+                          {selectedTech.bankDetails.isVerified ? 'Verified' : 'Pending Verification'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={bankVerifyLoading}
+                          onClick={() => handleVerifyBankDetails(!selectedTech.bankDetails!.isVerified)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                            selectedTech.bankDetails.isVerified
+                              ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                              : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                          }`}
+                        >
+                          {bankVerifyLoading
+                            ? 'Saving...'
+                            : selectedTech.bankDetails.isVerified
+                            ? 'Mark Unverified'
+                            : 'Verify Bank'}
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -1290,6 +1496,12 @@ export default function TechniciansPage() {
                         <span className="text-slate-400 block text-[11px]">Bank Name</span>
                         <span className="text-slate-900 dark:text-white font-bold text-sm">
                           {selectedTech.bankDetails.bankName}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[11px]">Branch Name</span>
+                        <span className="text-slate-900 dark:text-white font-semibold">
+                          {selectedTech.bankDetails.branchName || '—'}
                         </span>
                       </div>
                       <div>
@@ -1328,6 +1540,25 @@ export default function TechniciansPage() {
                           </button>
                         </div>
                       </div>
+                      {selectedTech.bankDetails.upiId && (
+                        <div>
+                          <span className="text-slate-400 block text-[11px]">UPI ID</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-slate-900 dark:text-white font-mono font-semibold">
+                              {selectedTech.bankDetails.upiId}
+                            </span>
+                            <span
+                              className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${
+                                selectedTech.bankDetails.upiVerified
+                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {selectedTech.bankDetails.upiVerified ? 'Verified' : 'Pending'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="py-4 text-center">
@@ -1336,6 +1567,88 @@ export default function TechniciansPage() {
                     </div>
                   )}
                 </div>
+
+                {/* Passbook / Cancelled Cheque Proof */}
+                {(() => {
+                  const passbookDoc = (selectedTech.documents || []).find(
+                    (d) =>
+                      d.id === selectedTech.bankDetails?.passbookDocumentId ||
+                      d.type === 'PASSBOOK',
+                  );
+                  if (!passbookDoc) {
+                    return (
+                      <div className="p-4 bg-amber-50/60 dark:bg-amber-950/20 border border-dashed border-amber-300 dark:border-amber-800 rounded-xl text-center">
+                        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                          Passbook / Cancelled Cheque Not Uploaded
+                        </p>
+                        <p className="text-[11px] text-amber-700/80 dark:text-amber-400/80 mt-0.5">
+                          Technician can upload passbook proof anytime from Profile → Payout Information.
+                        </p>
+                      </div>
+                    );
+                  }
+                  const isImage =
+                    passbookDoc.mimeType?.startsWith('image/') ||
+                    Boolean(passbookDoc.objectKey?.match(/\.(jpg|jpeg|png|webp)$/i));
+                  const docStatus = passbookDoc.status || 'PENDING';
+                  return (
+                    <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5 text-violet-500" />
+                          Passbook / Cancelled Cheque Proof
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded border ${
+                            docStatus === 'VERIFIED'
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                              : docStatus === 'REJECTED'
+                              ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                          }`}
+                        >
+                          {docStatus}
+                        </span>
+                      </div>
+                      <div className="aspect-video rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 overflow-hidden flex items-center justify-center relative">
+                        {isImage ? (
+                          <img
+                            src={`/api/documents/${passbookDoc.id}/view`}
+                            alt="Bank Passbook"
+                            className="w-full h-full object-contain"
+                            loading="lazy"
+                            onError={(e) => {
+                              if (passbookDoc.signedUrl && e.currentTarget.src !== passbookDoc.signedUrl) {
+                                e.currentTarget.src = passbookDoc.signedUrl;
+                              }
+                            }}
+                          />
+                        ) : (
+                          <div className="text-center p-4">
+                            <FileText className="w-8 h-8 text-violet-500 mx-auto mb-1" />
+                            <span className="text-xs font-mono text-slate-600 dark:text-slate-300">
+                              {passbookDoc.documentNumber || 'Passbook PDF'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-500 font-mono">
+                          {(passbookDoc.fileSize / 1024).toFixed(0)} KB · {passbookDoc.mimeType}
+                        </span>
+                        <a
+                          href={`/api/documents/${passbookDoc.id}/view`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          <span>Open Full Scan</span>
+                          <ArrowUpRight className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Ledger & Wallet Summary Card */}
                 <div className="p-4 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border border-emerald-500/20 rounded-xl flex items-center justify-between">
@@ -1360,6 +1673,55 @@ export default function TechniciansPage() {
           </div>
         )}
       </CaseDrawer>
+
+      {/* Workforce Mode Switch Modal */}
+      {modeTarget && nextWorkforceMode && (
+        <Modal
+          open
+          title={
+            nextWorkforceMode === 'JOB_BASED'
+              ? `Switch ${modeTarget.fullName || 'Technician'} to Job-Based`
+              : `Switch ${modeTarget.fullName || 'Technician'} to Task-Based`
+          }
+          description={
+            nextWorkforceMode === 'JOB_BASED'
+              ? 'Pending retail offers (if offline) will be withdrawn. This technician can be assigned dedicated B2B organizations and appears in Daily Attendance.'
+              : 'All dedicated B2B business assignments will be removed, open B2B jobs released back to each organization, pending leave requests cancelled, and all job-based dashboard features revoked immediately.'
+          }
+          onClose={() => !switchMode.pending && setModeTarget(null)}
+          footer={
+            <>
+              <Button disabled={switchMode.pending} onClick={() => setModeTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                loading={switchMode.pending}
+                disabled={modeReason.trim().length < 3}
+                onClick={() => void confirmModeSwitch()}
+              >
+                {nextWorkforceMode === 'JOB_BASED'
+                  ? 'Confirm Job-Based'
+                  : 'Confirm Task-Based'}
+              </Button>
+            </>
+          }
+        >
+          <TextArea
+            rows={3}
+            autoFocus
+            maxLength={300}
+            value={modeReason}
+            onChange={(e) => setModeReason(e.target.value)}
+            placeholder="Reason, e.g. Assigned as dedicated B2B technician from today"
+            aria-label="Reason for workforce mode change"
+          />
+          <p className="text-[10.5px] text-slate-400">
+            At least 3 characters. Recorded in the audit log.
+          </p>
+          <InlineError error={switchMode.error} />
+        </Modal>
+      )}
 
       {/* Suspend Confirmation Modal */}
       <DestructiveModal

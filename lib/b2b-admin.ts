@@ -1003,10 +1003,42 @@ export interface AttendanceRecord {
   checkOutTime: string | null;
   workHours: number | null;
   notes: string | null;
+  checkInPhotoUrl?: string | null;
+  checkInAt?: string | null;
+  autoOfflineAt?: string | null;
+  lateMinutes?: number | null;
+  source?: string;
+  isManualOverride?: boolean;
   markedByAdminName: string;
   updatedByAdminName: string | null;
   createdAt?: string;
   updatedAt: string;
+}
+
+export type LeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface TechnicianLeaveRequestItem {
+  id: string;
+  technicianId: string;
+  technicianName: string;
+  technicianPhone: string | null;
+  technicianCity: string | null;
+  profilePhoto: string | null;
+  organizations: Array<{ id: string; displayName: string }>;
+  startDate: string;
+  endDate: string;
+  daysCount: number;
+  reason: string;
+  status: LeaveRequestStatus;
+  adminNote: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminLeaveRequestsResponse {
+  pendingCount: number;
+  items: TechnicianLeaveRequestItem[];
 }
 
 export interface AttendanceDailyOrgRef {
@@ -1091,6 +1123,7 @@ export interface AttendanceDailyResponse {
     completionRate: number;
     activeInFieldCount: number;
     suggestedPresentCount: number;
+    pendingLeaveCount?: number;
   };
   recentDays: AttendanceRecentDay[];
   filters: {
@@ -1851,6 +1884,32 @@ export const b2bAdminApi = {
       )
     ).data;
   },
+  async attendanceLeaveRequests(status?: string, signal?: AbortSignal) {
+    const q = new URLSearchParams();
+    if (status) q.set('status', status);
+    const qs = q.toString();
+    return (
+      await request<AdminLeaveRequestsResponse>(
+        'GET',
+        `attendance/leave-requests${qs ? `?${qs}` : ''}`,
+        { signal },
+      )
+    ).data;
+  },
+  async reviewLeaveRequest(
+    id: string,
+    body: { decision: 'APPROVE' | 'REJECT'; adminNote?: string },
+  ) {
+    return (
+      await request<{
+        id: string;
+        status: LeaveRequestStatus;
+        startDate: string;
+        endDate: string;
+        materializedDays: number;
+      }>('POST', `attendance/leave-requests/${enc(id)}/review`, { body })
+    ).data;
+  },
 };
 
 // ── Cache keys & invalidation ─────────────────────────────────────────────
@@ -1875,11 +1934,13 @@ export const b2bKeys = {
     `b2b:att-overview:m=${month}:o=${orgId}:c=${city}`,
   attendanceTechStats: (technicianId: string, month: string) =>
     `b2b:att-tech:${technicianId}:m=${month}`,
+  attendanceLeaves: (status: string) => `b2b:att-leaves:${status}`,
 };
 
 export function invalidateAttendance(technicianId?: string) {
   queryClient.invalidateQueriesByPrefix('b2b:att-daily:');
   queryClient.invalidateQueriesByPrefix('b2b:att-overview:');
+  queryClient.invalidateQueriesByPrefix('b2b:att-leaves:');
   if (technicianId) {
     queryClient.invalidateQueriesByPrefix(`b2b:att-tech:${technicianId}:`);
   } else {

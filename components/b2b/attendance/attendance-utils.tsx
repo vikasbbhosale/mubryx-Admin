@@ -6,7 +6,12 @@ import type {
   AttendanceStatus,
 } from '@/lib/b2b-admin';
 
-export type ActiveAttendanceStatus = 'PRESENT' | 'HALF_DAY' | 'ABSENT' | 'ON_LEAVE';
+export type ActiveAttendanceStatus =
+  | 'PRESENT'
+  | 'LATE'
+  | 'HALF_DAY'
+  | 'ABSENT'
+  | 'ON_LEAVE';
 
 export interface AttendanceStatusMeta {
   value: AttendanceStatus;
@@ -23,6 +28,7 @@ export interface AttendanceStatusMeta {
 
 export const ATTENDANCE_STATUS_ORDER: ActiveAttendanceStatus[] = [
   'PRESENT',
+  'LATE',
   'HALF_DAY',
   'ABSENT',
   'ON_LEAVE',
@@ -93,22 +99,21 @@ export const ATTENDANCE_STATUS_META: Record<AttendanceStatus, AttendanceStatusMe
     dotCls: 'bg-sky-500',
     barCls: 'bg-sky-400',
   },
-  // Legacy display fallbacks if older records exist in DB
   LATE: {
     value: 'LATE',
-    short: 'P',
-    label: 'Present',
-    weightLabel: '1.0 day',
+    short: 'L',
+    label: 'Late',
+    weightLabel: '1.0 day (Late)',
     activeBtn:
-      'bg-emerald-600 text-white border-emerald-600 shadow-xs ring-2 ring-emerald-500/25',
+      'bg-orange-500 text-white border-orange-500 shadow-xs ring-2 ring-orange-500/25',
     inactiveBtn:
-      'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+      'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-orange-400 hover:text-orange-700 dark:hover:text-orange-300 hover:bg-orange-50/70 dark:hover:bg-orange-500/10',
     badgeCls:
-      'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+      'bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/25',
     calendarCls:
-      'bg-emerald-500/15 border-emerald-500/35 text-emerald-800 dark:text-emerald-200',
-    dotCls: 'bg-emerald-500',
-    barCls: 'bg-emerald-500',
+      'bg-orange-500/15 border-orange-500/35 text-orange-800 dark:text-orange-200',
+    dotCls: 'bg-orange-500',
+    barCls: 'bg-orange-400',
   },
   WEEK_OFF: {
     value: 'WEEK_OFF',

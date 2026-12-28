@@ -9,6 +9,8 @@ import {
   BarChart3,
   Briefcase,
   CalendarCheck2,
+  CalendarDays,
+  Camera,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
@@ -16,7 +18,6 @@ import {
   Flame,
   HardHat,
   Loader2,
-  MessageSquareText,
   RefreshCw,
   Search,
   Sparkles,
@@ -46,18 +47,22 @@ import {
   type ActiveAttendanceStatus,
 } from './attendance-utils';
 import {
-  AttendanceNoteModal,
-  type AttendanceNoteTarget,
-} from './AttendanceNoteModal';
+  AttendancePhotoModal,
+  formatIstTimestamp,
+  type AttendancePhotoTarget,
+} from './AttendancePhotoModal';
+import { AttendanceLeavesTab } from './AttendanceLeavesTab';
 import { TechnicianStatsDrawer } from './TechnicianStatsDrawer';
 import { AttendanceAnalyticsTab } from './AttendanceAnalyticsTab';
 
-type ActiveTab = 'register' | 'analytics';
+type ActiveTab = 'register' | 'leaves' | 'analytics';
 type StatusFilter = 'ALL' | 'UNMARKED' | ActiveAttendanceStatus;
 
 export function AttendanceConsole() {
   const searchParams = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'analytics' ? 'analytics' : 'register';
+  const tabParam = searchParams.get('tab');
+  const initialTab: ActiveTab =
+    tabParam === 'analytics' ? 'analytics' : tabParam === 'leaves' ? 'leaves' : 'register';
   const initialDate = searchParams.get('date') || getTodayIstKey();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialTab);
@@ -77,7 +82,8 @@ export function AttendanceConsole() {
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const [noteTarget, setNoteTarget] = useState<AttendanceNoteTarget | null>(null);
+  const [photoTarget, setPhotoTarget] = useState<AttendancePhotoTarget | null>(null);
+  const [pendingLeaveOverride, setPendingLeaveOverride] = useState<number | null>(null);
   const [statsTarget, setStatsTarget] = useState<{
     technicianId: string;
     month: string;
@@ -161,15 +167,19 @@ export function AttendanceConsole() {
         technicianId: tech.technicianId,
         date,
         status: nextStatus,
-        checkInTime:
-          useSuggestedTime && tech.suggestion?.suggestedCheckInTime
-            ? tech.suggestion.suggestedCheckInTime
-            : tech.attendance?.checkInTime ?? undefined,
-        checkOutTime: tech.attendance?.checkOutTime ?? undefined,
-        notes: tech.attendance?.notes ?? undefined,
       });
       invalidateAttendance(tech.technicianId);
       await dailyQuery.refetch();
+      if (photoTarget && photoTarget.technicianId === tech.technicianId) {
+        setPhotoTarget((prev) =>
+          prev
+            ? {
+                ...prev,
+                record: { ...prev.record, status: nextStatus, isManualOverride: true },
+              }
+            : null,
+        );
+      }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to save attendance.');
     } finally {
@@ -261,14 +271,14 @@ export function AttendanceConsole() {
     [rows],
   );
 
+  const pendingLeaveCount =
+    pendingLeaveOverride ?? summary?.pendingLeaveCount ?? 0;
+
   const statusFilterPills: Array<{ value: StatusFilter; label: string; count?: number }> = [
     { value: 'ALL', label: 'All', count: summary?.totalTechnicians },
     { value: 'UNMARKED', label: 'Unmarked', count: summary?.unmarkedCount },
-    {
-      value: 'PRESENT',
-      label: 'Present',
-      count: summary ? summary.presentCount + summary.lateCount : undefined,
-    },
+    { value: 'PRESENT', label: 'Present', count: summary?.presentCount },
+    { value: 'LATE', label: 'Late', count: summary?.lateCount },
     { value: 'HALF_DAY', label: 'Half-Day', count: summary?.halfDayCount },
     { value: 'ABSENT', label: 'Absent', count: summary?.absentCount },
     { value: 'ON_LEAVE', label: 'Leave', count: summary?.onLeaveCount },
@@ -316,6 +326,25 @@ export function AttendanceConsole() {
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'leaves'}
+              onClick={() => setActiveTab('leaves')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'leaves'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              Leave Requests
+              {pendingLeaveCount > 0 && (
+                <span className="px-1.5 py-0 rounded-full bg-amber-500 text-white text-[10px] font-bold tabular-nums">
+                  {pendingLeaveCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'analytics'}
               onClick={() => setActiveTab('analytics')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
@@ -352,7 +381,14 @@ export function AttendanceConsole() {
         </div>
       </div>
 
-      {activeTab === 'analytics' ? (
+      {activeTab === 'leaves' ? (
+        <AttendanceLeavesTab
+          onReviewed={(nextPending) => {
+            setPendingLeaveOverride(nextPending);
+            void dailyQuery.refetch();
+          }}
+        />
+      ) : activeTab === 'analytics' ? (
         <AttendanceAnalyticsTab
           month={month}
           onChangeMonth={setMonth}
@@ -711,7 +747,7 @@ export function AttendanceConsole() {
                       <th className="px-3 py-2.5">Technician</th>
                       <th className="px-3 py-2.5">Field Signal</th>
                       <th className="px-3 py-2.5">Mark Attendance (1-Click)</th>
-                      <th className="px-3 py-2.5">Shift &amp; Note</th>
+                      <th className="px-3 py-2.5">Check-In Photo</th>
                       <th className="px-4 py-2.5 text-right">Month Stats</th>
                     </tr>
                   </thead>
@@ -882,47 +918,67 @@ export function AttendanceConsole() {
                             </div>
                           </td>
 
-                          <td className="px-3 py-3 align-middle min-w-[130px]">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setNoteTarget({
-                                  technicianId: tech.technicianId,
-                                  fullName: tech.fullName,
-                                  date,
-                                  isFuture: Boolean(daily?.isFuture),
-                                  record: tech.attendance,
-                                  suggestedCheckInTime:
-                                    tech.suggestion?.suggestedCheckInTime ??
-                                    tech.fieldActivity.firstActivityTime,
-                                })
-                              }
-                              className="group flex flex-col items-start gap-0.5 text-left px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            >
-                              {tech.attendance?.checkInTime || tech.attendance?.checkOutTime ? (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-200">
-                                  <Clock className="w-3 h-3 text-blue-500" />
-                                  {tech.attendance.checkInTime ?? '--:--'}–
-                                  {tech.attendance.checkOutTime ?? '--:--'}
-                                  {tech.attendance.workHours != null && (
-                                    <span className="text-[10px] text-slate-400">
-                                      ({tech.attendance.workHours}h)
-                                    </span>
-                                  )}
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400">
-                                  <Clock className="w-3 h-3" />
-                                  Add time / note
-                                </span>
-                              )}
-                              {tech.attendance?.notes && (
-                                <span className="inline-flex items-center gap-1 text-[10.5px] text-slate-500 dark:text-slate-400 max-w-[160px] truncate">
-                                  <MessageSquareText className="w-3 h-3 flex-shrink-0 text-slate-400" />
-                                  {tech.attendance.notes}
-                                </span>
-                              )}
-                            </button>
+                          <td className="px-3 py-3 align-middle min-w-[155px]">
+                            {tech.attendance?.checkInPhotoUrl ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPhotoTarget({
+                                    technicianId: tech.technicianId,
+                                    fullName: tech.fullName,
+                                    date,
+                                    isFuture: Boolean(daily?.isFuture),
+                                    record: tech.attendance!,
+                                  })
+                                }
+                                title="Click to view full check-in selfie"
+                                className="group flex items-center gap-2.5 text-left p-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                              >
+                                <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex-shrink-0 group-hover:ring-2 group-hover:ring-blue-500/40">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={tech.attendance.checkInPhotoUrl}
+                                    alt={`${tech.fullName} check-in`}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+                                    <Clock className="w-3 h-3 text-blue-500" />
+                                    {tech.attendance.checkInAt
+                                      ? `${formatIstTimestamp(tech.attendance.checkInAt)} IST`
+                                      : 'Captured'}
+                                  </div>
+                                  <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                    {tech.attendance.lateMinutes && tech.attendance.lateMinutes > 0
+                                      ? `+${tech.attendance.lateMinutes}m late · View`
+                                      : 'Click to verify'}
+                                  </div>
+                                </div>
+                              </button>
+                            ) : tech.attendance?.checkInAt ? (
+                              <div className="px-2 py-1 space-y-0.5">
+                                <div className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                                  <Clock className="w-3 h-3 text-slate-400" />
+                                  {formatIstTimestamp(tech.attendance.checkInAt)} IST
+                                </div>
+                                <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                  {tech.attendance.lateMinutes && tech.attendance.lateMinutes > 0
+                                    ? `+${tech.attendance.lateMinutes}m late · `
+                                    : ''}
+                                  Photo auto-deleted (8 PM)
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] text-slate-400 dark:text-slate-500">
+                                <Camera className="w-3.5 h-3.5 opacity-60" />
+                                {tech.attendance?.status === 'ON_LEAVE'
+                                  ? 'On approved leave'
+                                  : tech.attendance?.source === 'AUTO_ABSENT'
+                                    ? 'No check-in (auto)'
+                                    : 'No photo yet'}
+                              </span>
+                            )}
                           </td>
 
                           <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
@@ -975,11 +1031,17 @@ export function AttendanceConsole() {
         </>
       )}
 
-      {noteTarget && (
-        <AttendanceNoteModal
-          target={noteTarget}
-          onClose={() => setNoteTarget(null)}
-          onSaved={refreshAll}
+      {photoTarget && (
+        <AttendancePhotoModal
+          target={photoTarget}
+          saving={savingTechIds.has(photoTarget.technicianId)}
+          onClose={() => setPhotoTarget(null)}
+          onOverrideStatus={(nextStatus) => {
+            const found = rows.find((r) => r.technicianId === photoTarget.technicianId);
+            if (found) {
+              void handleQuickMark(found, nextStatus);
+            }
+          }}
         />
       )}
 

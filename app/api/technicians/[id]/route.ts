@@ -56,6 +56,9 @@ export async function GET(
       bio: t.bio || '',
       experienceYears: t.experienceYears || 0,
       onboardingStatus: t.onboardingStatus,
+      workforceMode: t.workforceMode || 'TASK_BASED',
+      workforceModeChangedAt: t.workforceModeChangedAt || null,
+      allowDocumentReupload: Boolean(t.allowDocumentReupload),
       reviewNotes: t.currentState || '',
       rating: t.rating || 5.0,
       totalRatings: t.totalRatings || 0,
@@ -72,8 +75,8 @@ export async function GET(
         objectKey: d.objectKey,
         fileSize: d.fileSize,
         mimeType: d.mimeType,
-        status: t.onboardingStatus === 'APPROVED' ? 'VERIFIED' : 'PENDING',
-        rejectionReason: '',
+        status: d.status || 'PENDING',
+        rejectionReason: d.rejectionReason || '',
         signedUrl: d.signedUrl || null,
         previewUrl: d.signedUrl || `/api/documents/${d.id}/view`,
         createdAt: d.createdAt,
@@ -99,7 +102,20 @@ export async function GET(
         responsibilities: e.responsibilities || '',
       })),
 
-      bankDetails: t.bankDetails || null,
+      bankDetails: t.bankDetails
+        ? {
+            id: t.bankDetails.id,
+            bankName: t.bankDetails.bankName,
+            branchName: t.bankDetails.branchName || null,
+            accountNumber: t.bankDetails.accountNumber,
+            ifsc: t.bankDetails.ifsc,
+            accountHolder: t.bankDetails.accountHolder,
+            upiId: t.bankDetails.upiId || null,
+            upiVerified: Boolean(t.bankDetails.upiVerified),
+            isVerified: Boolean(t.bankDetails.isVerified),
+            passbookDocumentId: t.bankDetails.passbookDocumentId || null,
+          }
+        : null,
       wallet: t.wallet || null,
       metrics: t.metrics || {
         totalJobs: (t.bookings || []).length,

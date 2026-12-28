@@ -53,9 +53,14 @@ interface TechnicianReview {
   documents?: DocumentItem[];
   bankDetails?: {
     bankName: string;
+    branchName?: string | null;
     accountNumber: string;
     ifsc: string;
     accountHolder: string;
+    upiId?: string | null;
+    upiVerified?: boolean;
+    isVerified?: boolean;
+    passbookDocumentId?: string | null;
   } | null;
 }
 
@@ -338,9 +343,18 @@ export default function VerificationsPage() {
 
                     <td className="py-2.5 px-4 text-slate-500 dark:text-slate-400">
                       {t.bankDetails?.bankName ? (
-                        <span className="truncate block max-w-[120px] text-slate-700 dark:text-slate-300 font-mono text-[11px]">
-                          {t.bankDetails.bankName}
-                        </span>
+                        <div className="space-y-0.5">
+                          <span className="truncate block max-w-[140px] text-slate-800 dark:text-slate-200 font-semibold text-[11px]">
+                            {t.bankDetails.bankName}
+                          </span>
+                          <span className={`inline-block text-[10px] font-mono ${
+                            t.bankDetails.isVerified
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}>
+                            {t.bankDetails.isVerified ? 'Verified' : 'Pending'}
+                          </span>
+                        </div>
                       ) : (
                         <span className="text-slate-400 dark:text-slate-600 text-[11px]">Missing</span>
                       )}
@@ -415,6 +429,96 @@ export default function VerificationsPage() {
                   <span className="font-mono text-slate-900 dark:text-white">{selectedTech.contact || selectedTech.user?.phone}</span>
                 </div>
               </div>
+            </div>
+
+            {/* Bank & Payout Verification */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  Bank &amp; Passbook Verification
+                </span>
+                {selectedTech.bankDetails && (
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                      selectedTech.bankDetails.isVerified
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                        : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                    }`}
+                  >
+                    {selectedTech.bankDetails.isVerified ? 'Verified' : 'Pending Review'}
+                  </span>
+                )}
+              </div>
+
+              {selectedTech.bankDetails ? (
+                <div className="grid grid-cols-2 gap-2.5 text-slate-700 dark:text-slate-300">
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Account Holder</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {selectedTech.bankDetails.accountHolder}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Bank Name</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {selectedTech.bankDetails.bankName}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Branch Name</span>
+                    <span className="text-slate-900 dark:text-white">
+                      {selectedTech.bankDetails.branchName || '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">IFSC Code</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                      {selectedTech.bankDetails.ifsc}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Account Number</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                      {selectedTech.bankDetails.accountNumber}
+                    </span>
+                  </div>
+                  {selectedTech.bankDetails.upiId && (
+                    <div>
+                      <span className="text-slate-500 block text-[10px]">UPI ID</span>
+                      <span className="font-mono text-slate-900 dark:text-white">
+                        {selectedTech.bankDetails.upiId}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-amber-600 dark:text-amber-400 text-[11px]">
+                  No bank details submitted yet.
+                </p>
+              )}
+
+              {(() => {
+                const pbDoc = selectedTech.documents?.find(
+                  (d) =>
+                    d.id === selectedTech.bankDetails?.passbookDocumentId ||
+                    d.type === 'PASSBOOK',
+                );
+                if (!pbDoc) return null;
+                return (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      Passbook / Cancelled Cheque ({pbDoc.status || 'PENDING'})
+                    </span>
+                    <button
+                      onClick={() => handleFetchDocumentUrl(selectedTech.id, pbDoc.id)}
+                      className="px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>View Passbook</span>
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Document Inspection Stream */}

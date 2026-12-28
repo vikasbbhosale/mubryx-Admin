@@ -57,6 +57,8 @@ interface DocumentMetrics {
   drivingLicense: number;
   passport: number;
   voterId: number;
+  passbook?: number;
+  other?: number;
   pending: number;
   verified: number;
 }
@@ -235,6 +237,8 @@ export default function DocumentsPage() {
         return <CreditCard className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
       case 'DRIVING_LICENSE':
         return <Car className="w-4 h-4 text-amber-600 dark:text-amber-400" />;
+      case 'PASSBOOK':
+        return <CreditCard className="w-4 h-4 text-violet-600 dark:text-violet-400" />;
       default:
         return <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />;
     }
@@ -372,6 +376,7 @@ export default function DocumentsPage() {
               <option value="AADHAAR">Aadhaar Card</option>
               <option value="PAN">PAN Card</option>
               <option value="DRIVING_LICENSE">Driving License</option>
+              <option value="PASSBOOK">Bank Passbook / Cheque</option>
               <option value="PASSPORT">Passport</option>
               <option value="VOTER_ID">Voter ID</option>
               <option value="OTHER">Other Documents</option>

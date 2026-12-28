@@ -28,7 +28,7 @@ import {
   type AttendanceTechnicianCalendarDay,
   type AttendanceTechnicianStatsResponse,
 } from '@/lib/b2b-admin';
-import { Button, InlineError, TextInput } from '@/components/b2b/ui';
+import { Button, InlineError } from '@/components/b2b/ui';
 import {
   ATTENDANCE_STATUS_META,
   ATTENDANCE_STATUS_ORDER,
@@ -41,7 +41,6 @@ import {
 } from './attendance-utils';
 
 const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const NON_SHIFT: AttendanceStatus[] = ['ABSENT', 'ON_LEAVE'];
 
 export function TechnicianStatsDrawer({
   technicianId,
@@ -608,11 +607,6 @@ function CalendarDayQuickEditor({
   const [status, setStatus] = useState<AttendanceStatus>(
     day.record?.status ?? (day.isFuture ? 'ON_LEAVE' : 'PRESENT'),
   );
-  const [checkInTime, setCheckInTime] = useState(day.record?.checkInTime ?? '');
-  const [checkOutTime, setCheckOutTime] = useState(day.record?.checkOutTime ?? '');
-  const [notes, setNotes] = useState(day.record?.notes ?? '');
-
-  const isNonShift = NON_SHIFT.includes(status);
 
   const saveMut = useAdminMutation(
     () =>
@@ -620,9 +614,6 @@ function CalendarDayQuickEditor({
         technicianId,
         date: day.date,
         status,
-        checkInTime: isNonShift ? null : checkInTime.trim() || null,
-        checkOutTime: isNonShift ? null : checkOutTime.trim() || null,
-        notes: notes.trim() || null,
       }),
     { onSuccess: () => onSaved() },
   );
@@ -660,6 +651,59 @@ function CalendarDayQuickEditor({
         </button>
       </div>
 
+      {day.record?.checkInPhotoUrl ? (
+        <a
+          href={day.record.checkInPhotoUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-3 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-400 transition-colors"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={day.record.checkInPhotoUrl}
+            alt="Check-in selfie"
+            className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 flex-shrink-0"
+          />
+          <div className="text-[11px] space-y-0.5">
+            <div className="font-bold text-slate-900 dark:text-white">
+              Check-In Selfie (Click to enlarge)
+            </div>
+            {day.record.checkInAt && (
+              <div className="text-slate-500 dark:text-slate-400">
+                {new Date(day.record.checkInAt).toLocaleTimeString('en-IN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  timeZone: 'Asia/Kolkata',
+                })}{' '}
+                IST
+                {day.record.lateMinutes && day.record.lateMinutes > 0
+                  ? ` (+${day.record.lateMinutes}m late)`
+                  : ' (On time)'}
+              </div>
+            )}
+          </div>
+        </a>
+      ) : day.record?.checkInAt ? (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-500 dark:text-slate-400">
+          <Clock className="w-3.5 h-3.5 flex-shrink-0 text-slate-400" />
+          <span>
+            Checked in at{' '}
+            <strong className="text-slate-700 dark:text-slate-200">
+              {new Date(day.record.checkInAt).toLocaleTimeString('en-IN', {
+                hour: '2-digit',
+                minute: '2-digit',
+                timeZone: 'Asia/Kolkata',
+              })}{' '}
+              IST
+            </strong>
+            {day.record.lateMinutes && day.record.lateMinutes > 0
+              ? ` (+${day.record.lateMinutes}m late)`
+              : ' (On time)'}{' '}
+            · Selfie auto-deleted at 8:00 PM IST
+          </span>
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap gap-1.5">
         {ATTENDANCE_STATUS_ORDER.map((st) => {
           const m = ATTENDANCE_STATUS_META[st];
@@ -678,31 +722,6 @@ function CalendarDayQuickEditor({
             </button>
           );
         })}
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        {!isNonShift && (
-          <>
-            <TextInput
-              type="time"
-              aria-label="Check-in time"
-              value={checkInTime}
-              onChange={(e) => setCheckInTime(e.target.value)}
-            />
-            <TextInput
-              type="time"
-              aria-label="Check-out time"
-              value={checkOutTime}
-              onChange={(e) => setCheckOutTime(e.target.value)}
-            />
-          </>
-        )}
-        <TextInput
-          placeholder="Optional note…"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          className={isNonShift ? 'sm:col-span-3' : ''}
-        />
       </div>
 
       <InlineError error={saveMut.error || clearMut.error} />

@@ -59,6 +59,11 @@ export async function GET(request: NextRequest) {
       bio: t.bio || '',
       experienceYears: t.experienceYears || 0,
       onboardingStatus: t.onboardingStatus,
+      workforceMode: t.workforceMode || 'TASK_BASED',
+      workforceModeChangedAt: t.workforceModeChangedAt || null,
+      allowDocumentReupload: Boolean(t.allowDocumentReupload),
+      isOnline: Boolean(t.isOnline),
+      rating: t.rating ?? 5.0,
       reviewNotes: t.currentState || '',
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
@@ -71,12 +76,27 @@ export async function GET(request: NextRequest) {
         objectKey: d.objectKey,
         fileSize: d.fileSize,
         mimeType: d.mimeType,
-        status: 'PENDING',
-        rejectionReason: '',
+        status: d.status || 'PENDING',
+        rejectionReason: d.rejectionReason || '',
         previewUrl: d.signedUrl || `/api/documents/${d.id}/view`,
         createdAt: d.createdAt,
         updatedAt: d.updatedAt,
       })),
+
+      bankDetails: t.bankDetails
+        ? {
+            id: t.bankDetails.id,
+            bankName: t.bankDetails.bankName,
+            branchName: t.bankDetails.branchName || null,
+            accountNumber: t.bankDetails.accountNumber,
+            ifsc: t.bankDetails.ifsc,
+            accountHolder: t.bankDetails.accountHolder,
+            upiId: t.bankDetails.upiId || null,
+            upiVerified: Boolean(t.bankDetails.upiVerified),
+            isVerified: Boolean(t.bankDetails.isVerified),
+            passbookDocumentId: t.bankDetails.passbookDocumentId || null,
+          }
+        : null,
 
       skills: (t.skills || []).map((c: any) => ({
         id: c.id,
