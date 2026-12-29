@@ -81,7 +81,7 @@ export function AttendancePhotoModal({
               )}
               {record.lateMinutes != null && record.lateMinutes > 0 && (
                 <span className="text-orange-600 dark:text-orange-400 font-semibold">
-                  (+{record.lateMinutes}m after 10:00 AM)
+                  (+{record.lateMinutes}m after 10:30 AM)
                 </span>
               )}
             </p>
@@ -108,7 +108,9 @@ export function AttendancePhotoModal({
           ) : (
             <div className="text-slate-400 text-xs flex flex-col items-center gap-2 py-12">
               <Camera className="w-6 h-6 opacity-60" />
-              No check-in photo available
+              {record.checkInAt
+                ? 'Check-in photo auto-deleted at 8:00 PM IST shift end'
+                : 'No check-in photo available'}
             </div>
           )}
         </div>
